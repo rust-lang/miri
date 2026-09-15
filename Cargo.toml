@@ -82,9 +82,10 @@ harness = false
 required-features = ["priroda"]
 
 [features]
-default = ["stack-cache", "native-lib"]
+default = ["stack-cache", "native-lib", "lazy-alloc"]
 genmc = ["dep:genmc-sys"]
 stack-cache = []
+lazy-alloc = []
 expensive-consistency-checks = ["stack-cache"]
 tracing = ["serde_json"]
 priroda = ["dep:emmy_dap_types"]
