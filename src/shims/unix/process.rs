@@ -7,6 +7,8 @@ use crate::*;
 
 impl<'tcx> EvalContextExtPrivate<'tcx> for crate::MiriInterpCx<'tcx> {}
 trait EvalContextExtPrivate<'tcx>: crate::MiriInterpCxExt<'tcx> {
+    /// Read a null-terminated sequence of bytes.
+    /// The bytes consist of pointers pointing to strings.
     fn read_c_str_array(&self, array: Pointer) -> InterpResult<'tcx, Vec<OsString>> {
         let ecx = self.eval_context_ref();
         let mut strings = Vec::new();
@@ -16,11 +18,10 @@ trait EvalContextExtPrivate<'tcx>: crate::MiriInterpCxExt<'tcx> {
         }
 
         let el_layout = ecx.machine.layouts.unit_ptr_const;
-        let el_size = el_layout.size;
+        let el_first = ecx.ptr_to_mplace(array, el_layout);
 
         for idx in 0u64.. {
-            let el = array.wrapping_offset(el_size * idx, ecx);
-            let el_place = ecx.ptr_to_mplace(el, el_layout);
+            let el_place = ecx.project_c_array_field(&el_first, idx)?;
             let str_ptr = ecx.read_pointer(&el_place)?;
 
             if ecx.ptr_is_null(str_ptr)? {
@@ -34,13 +35,12 @@ trait EvalContextExtPrivate<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(strings)
     }
 
+    /// Read a null-terminated sequence of bytes.
+    /// The bytes consist of pointers pointing to strings.
+    /// The strings are read and split into key and value pairs.
     fn read_envp(&self, envp: Pointer) -> InterpResult<'tcx, Vec<(OsString, OsString)>> {
         let ecx = self.eval_context_ref();
         let mut envps = Vec::new();
-
-        if ecx.ptr_is_null(envp)? {
-            return interp_ok(envps);
-        }
 
         let envp_strings = ecx.read_c_str_array(envp)?;
 
@@ -48,7 +48,7 @@ trait EvalContextExtPrivate<'tcx>: crate::MiriInterpCxExt<'tcx> {
             let bytes = osstr.as_encoded_bytes();
             let Some(eq) = bytes.iter().position(|&b| b == b'=') else {
                 throw_unsup_format!(
-                    "posix_spawn: currently supports environment variables of the form 'key=value'"
+                    "posix_spawn: only environment variables of the form `key=value` are supported"
                 );
             };
             let (k, v) = (&bytes[..eq], &bytes[eq.strict_add(1)..]);
@@ -63,7 +63,7 @@ trait EvalContextExtPrivate<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
-    fn posix_spawn(
+    fn posix_spawnp(
         &mut self,
         pid: &OpTy<'tcx>,
         path: &OpTy<'tcx>,
@@ -71,7 +71,8 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         attrp: &OpTy<'tcx>,
         argv: &OpTy<'tcx>,
         envp: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         // Read Arguments
@@ -85,11 +86,11 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // validate arguments
         if !ecx.ptr_is_null(file_actions)? || !ecx.ptr_is_null(attrp)? {
             throw_unsup_format!(
-                "posix_spawn: currently only supported with file_actions and attrp set to NULL"
+                "posix_spawn is only supported with file_actions and attrp set to NULL"
             );
         }
         if ecx.ptr_is_null(path)? {
-            return interp_ok(ecx.eval_libc("EFAULT"));
+            return ecx.write_int(0, dest);
         }
 
         // Read Strings: path, argv, envp
@@ -99,48 +100,42 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
         // Reject: if isolation enabled
         if let IsolatedOp::Reject(reject_with) = ecx.machine.isolated_op {
-            ecx.reject_in_isolation("posix_spawn:", reject_with)?;
-            return interp_ok(ecx.eval_libc("EPERM"));
+            ecx.reject_in_isolation("posix_spawn", reject_with)?;
+            return ecx.write_scalar(ecx.eval_libc("EPERM"), dest);
         }
 
         // Create Command
         let mut command = Command::new(&*path);
-        // FIXME:: file descriptor modifications done in Miri's environment not seen by the spawned process
-        if let Some((arg0, args)) = argv.split_first() {
-            cfg_select! {
-                unix => {
-                    use std::os::unix::process::CommandExt;
-                    command.arg0(arg0);
-                }
-                _ =>
-                    if *arg0 != path {
-                        todo!("emit warning arg0 doesn't match path");
-                    },
+        // FIXME: file descriptor modifications done in Miri's environment are not seen by the spawned process
+        let Some((arg0, args)) = argv.split_first() else {
+            throw_unsup_format!("posix_spawn: empty argv is not supported")
+        };
+        cfg_select! {
+            unix => {
+                use std::os::unix::process::CommandExt;
+                command.arg0(arg0);
             }
-            command.args(args);
-        } else {
-            throw_unsup_format!("posix_spawn: argv shouldn't be empty");
+            _ =>
+                if *arg0 != path {
+                    todo!("emit warning arg0 doesn't match path");
+                },
         }
+        command.args(args);
         command.envs(envp.iter().map(|(k, v)| (k, v)));
 
         // Spawn
         let child = match command.spawn() {
             Ok(child) => child,
             Err(err) => {
-                return ecx.io_error_to_errnum(err);
+                return ecx.write_scalar(ecx.io_error_to_errnum(err)?, dest);
             }
         };
 
         // Write pid
         if !ecx.ptr_is_null(pid_place.ptr())? {
-            if let Ok(child_id_i32) = i32::try_from(child.id()) {
-                let child_id = Scalar::from_i32(child_id_i32);
-                ecx.write_scalar(child_id, &pid_place)?;
-            } else {
-                throw_unsup_format!("child pid doesn't fit into i32");
-            };
+            ecx.write_int(child.id().cast_signed(), &pid_place)?;
         }
 
-        interp_ok(Scalar::from_i32(0))
+        ecx.write_int(0, dest)
     }
 }

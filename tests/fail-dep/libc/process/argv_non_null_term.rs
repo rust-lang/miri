@@ -1,20 +1,18 @@
 //@compile-flags: -Zmiri-disable-isolation
 //@ignore-target: windows
 //@ignore-host: windows
-//@normalize-stderr-test: "ALLOC\[[^\]]*\]" -> "ALLOC[]"
+//@normalize-stderr-test: "\[0x[a-fx\d.]+\]" -> "[RANGE]"
 
-use std::ffi::CStr;
 use std::ptr;
+use std::thread::sleep;
+use std::time::Duration;
 
 fn main() {
     test_argv_non_null_term();
+    sleep(Duration::from_millis(100));
 }
 
-// some valid default arguments
-const PATH: &CStr = c"/bin/echo";
-// const A0: &CStr = c"echo";
-// const ARGV: [*mut libc::c_char; 2] = [A0.as_ptr() as *mut _, ptr::null_mut()];
-
+/// Testing undefined behaviour of posix_spawnp, when argv is not null-terminated.
 fn test_argv_non_null_term() {
     #[repr(C)]
     struct ArgvPremium {
@@ -23,11 +21,11 @@ fn test_argv_non_null_term() {
     }
 
     let mut child_pid: libc::pid_t = 0;
-    let path = PATH;
+    let path = c"/bin/echo";
 
     // argv elements
     let a0 = c"/bin/echo";
-    let a1 = c"Hello";
+    let a1 = c"test_pid_null";
 
     let premium_data = ArgvPremium {
         argv: [a0.as_ptr() as *mut _, a1.as_ptr() as *mut _],
@@ -37,14 +35,14 @@ fn test_argv_non_null_term() {
 
     unsafe {
         // 6 args: pid, path, file_actions, attrp, argv, envp
-        let ret = libc::posix_spawn(
+        let ret = libc::posix_spawnp(
             //~^ ERROR: attempting a read access
-            &mut child_pid,
-            path.as_ptr(),
-            ptr::null(),
-            ptr::null(),
-            argv_ptr,
-            ptr::null(),
+            /* pid_t */ &mut child_pid,
+            /* path */ path.as_ptr(),
+            /* file_actions */ ptr::null(),
+            /* attrp */ ptr::null(),
+            /* argv */ argv_ptr,
+            /* envp */ ptr::null(),
         );
         assert_eq!(ret, 0);
     }

@@ -1,20 +1,18 @@
 //@compile-flags: -Zmiri-disable-isolation
 //@ignore-target: windows
 //@ignore-host: windows
-//@normalize-stderr-test: "ALLOC\[[^\]]*\]" -> "ALLOC[]"
+//@normalize-stderr-test: "\[0x[a-fx\d.]+\]" -> "[RANGE]"
 
-use std::ffi::CStr;
 use std::ptr;
+use std::thread::sleep;
+use std::time::Duration;
 
 fn main() {
     test_envp_non_null_term();
+    sleep(Duration::from_millis(100));
 }
 
-// some valid default arguments
-const PATH: &CStr = c"/bin/echo";
-const A0: &CStr = c"/bin/echo";
-const ARGV: [*mut libc::c_char; 2] = [A0.as_ptr() as *mut _, ptr::null_mut()];
-
+/// Testing undefined behaviour of posix_spawnp, when envp is not null-terminated.
 fn test_envp_non_null_term() {
     #[repr(C)]
     struct EnvpPremium {
@@ -23,8 +21,11 @@ fn test_envp_non_null_term() {
     }
 
     let mut child_pid: libc::pid_t = 0;
-    let path = PATH;
-    let argv = ARGV;
+    let path = c"/bin/echo";
+    let a0 = c"/bin/echo";
+    let a1 = c"test_pid_null";
+    let argv: [*mut libc::c_char; 3] =
+        [a0.as_ptr() as *mut _, a1.as_ptr() as *mut _, ptr::null_mut()];
 
     // envp elements
     let ev0 = c"k1=v1";
@@ -38,14 +39,14 @@ fn test_envp_non_null_term() {
 
     unsafe {
         // 6 args: pid, path, file_actions, attrp, argv, envp
-        let ret = libc::posix_spawn(
+        let ret = libc::posix_spawnp(
             //~^ ERROR: attempting a read access
-            &mut child_pid,
-            path.as_ptr(),
-            ptr::null(),
-            ptr::null(),
-            argv.as_ptr(),
-            envp_ptr,
+            /* pid_t */ &mut child_pid,
+            /* path */ path.as_ptr(),
+            /* file_actions */ ptr::null(),
+            /* attrp */ ptr::null(),
+            /* argv */ argv.as_ptr(),
+            /* envp */ envp_ptr,
         );
         assert_eq!(ret, 0);
     }
