@@ -1,50 +1,38 @@
 //@compile-flags: -Zmiri-disable-isolation
 //@ignore-target: windows
-//@ignore-host: windows
-//@normalize-stderr-test: "ALLOC\[[^\]]*\]" -> "ALLOC[]"
+//@ignore-target: android # No posix_spawnp
+//@normalize-stderr-test: "\[0x[a-fx\d.]+\]" -> "[RANGE]"
+//@normalize-stderr-test: "ALLOC\+0x[a-f0-9]+" -> "ALLOC+$$OFFSET"
+//@normalize-stderr-test: "\d+ bytes" -> "$$SIZE bytes"
 
-use std::ffi::CStr;
 use std::ptr;
+use std::thread::sleep;
+use std::time::Duration;
 
 fn main() {
     test_argv_non_null_term();
+    sleep(Duration::from_millis(100));
 }
 
-// some valid default arguments
-const PATH: &CStr = c"/bin/echo";
-// const A0: &CStr = c"echo";
-// const ARGV: [*mut libc::c_char; 2] = [A0.as_ptr() as *mut _, ptr::null_mut()];
-
+/// Testing undefined behaviour of posix_spawnp, when argv is not null-terminated.
 fn test_argv_non_null_term() {
-    #[repr(C)]
-    struct ArgvPremium {
-        argv: [*mut libc::c_char; 2],    // not-null terminated argv
-        premium: [*mut libc::c_char; 2], // not-intended data
-    }
-
     let mut child_pid: libc::pid_t = 0;
-    let path = PATH;
+    let path = c"echo";
 
-    // argv elements
-    let a0 = c"/bin/echo";
-    let a1 = c"Hello";
-
-    let premium_data = ArgvPremium {
-        argv: [a0.as_ptr() as *mut _, a1.as_ptr() as *mut _],
-        premium: [c"SECRET-PARTY-BYTES".as_ptr() as *mut _, ptr::null_mut()],
-    };
-    let argv_ptr = premium_data.argv.as_ptr();
+    let a0 = c"echo";
+    let a1 = c"test_pid_null";
+    let argv = [a0.as_ptr() as *mut _, a1.as_ptr() as *mut _];
 
     unsafe {
         // 6 args: pid, path, file_actions, attrp, argv, envp
-        let ret = libc::posix_spawn(
-            //~^ ERROR: attempting a read access
-            &mut child_pid,
-            path.as_ptr(),
-            ptr::null(),
-            ptr::null(),
-            argv_ptr,
-            ptr::null(),
+        let ret = libc::posix_spawnp(
+            //~^ ERROR: memory access failed
+            /* pid_t */ &mut child_pid,
+            /* path */ path.as_ptr(),
+            /* file_actions */ ptr::null(),
+            /* attrp */ ptr::null(),
+            /* argv */ argv.as_ptr(),
+            /* envp */ ptr::null(),
         );
         assert_eq!(ret, 0);
     }

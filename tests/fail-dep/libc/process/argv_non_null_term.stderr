@@ -1,23 +1,23 @@
-error: Undefined Behavior: attempting a read access using <TAG> at ALLOC[], but that tag does not exist in the borrow stack for this location
+error: Undefined Behavior: memory access failed: attempting to access $SIZE bytes, but got ALLOC+$OFFSET which is at or beyond the end of the allocation of size $SIZE bytes
   --> tests/fail-dep/libc/process/argv_non_null_term.rs:LL:CC
    |
-LL |           let ret = libc::posix_spawn(
+LL |           let ret = libc::posix_spawnp(
    |  ___________________^
 LL | |
-LL | |             &mut child_pid,
-LL | |             path.as_ptr(),
+LL | |             /* pid_t */ &mut child_pid,
+LL | |             /* path */ path.as_ptr(),
 ...  |
-LL | |             ptr::null(),
+LL | |             /* envp */ ptr::null(),
 LL | |         );
-   | |_________^ this error occurs as part of an access at ALLOC[]
+   | |_________^ Undefined Behavior occurred here
    |
-   = help: this indicates a potential bug in the program: it performed an invalid operation, but the Stacked Borrows rules it violated are still experimental
-   = help: see https://github.com/rust-lang/unsafe-code-guidelines/blob/master/wip/stacked-borrows.md for further information
-help: <TAG> was created by a SharedReadOnly retag at offsets [0x0..0x10]
+   = help: this indicates a bug in the program: it performed an invalid operation, and caused Undefined Behavior
+   = help: see https://doc.rust-lang.org/nightly/reference/behavior-considered-undefined.html for further information
+help: ALLOC was allocated here:
   --> tests/fail-dep/libc/process/argv_non_null_term.rs:LL:CC
    |
-LL |     let argv_ptr = premium_data.argv.as_ptr();
-   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+LL |     let argv = [a0.as_ptr() as *mut _, a1.as_ptr() as *mut _];
+   |         ^^^^
    = note: stack backtrace:
            0: test_argv_non_null_term
                at tests/fail-dep/libc/process/argv_non_null_term.rs:LL:CC
