@@ -285,7 +285,7 @@ impl ProvenanceGcState {
     }
 
     /// Check if enough has happened since the last pass to warrant another one.
-    pub fn gc_cond(&self) -> bool {
+    pub fn should_run_gc(&self) -> bool {
         match self.interval {
             GcInterval::Disabled => false,
             GcInterval::Blocks(n) | GcInterval::Visits(n) => self.since_gc.get() >= n,
