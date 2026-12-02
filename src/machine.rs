@@ -639,7 +639,7 @@ pub struct MiriMachine<'tcx> {
     #[cfg(all(feature = "native-lib", unix))]
     pub native_lib_ecx_interchange: &'static std::cell::Cell<usize>,
 
-    /// Pacing and tuning of the BorTag garbage collector.
+    /// Pacing and tuning of the provenance garbage collector.
     pub(crate) provenance_gc: ProvenanceGcState,
 
     /// The number of CPUs to be reported by miri.
@@ -1936,7 +1936,7 @@ impl<'tcx> Machine<'tcx> for MiriMachine<'tcx> {
         // table and closed source file descriptions in the blocking I/O manager.
         // When debug assertions are enabled, run the GC as often as possible so that any cases
         // where it mistakenly removes an important tag become visible.
-        if ecx.machine.provenance_gc.gc_cond() {
+        if ecx.machine.provenance_gc.should_run_gc() {
             ecx.machine.provenance_gc.reset();
             ecx.run_provenance_gc();
             ecx.machine.blocking_io.run_gc();
