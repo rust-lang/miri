@@ -64,12 +64,17 @@ macro_rules! shim_varargs {
 /// ```ignore
 /// shim_sig_args_sep!(ecx, [*_, i32, libc::off64_t]);
 /// // expands to:
-/// [shim_sig_arg!(*_), shim_sig_arg!(i32), shim_sig_arg!(libc::off64_t)];
+/// ([shim_sig_arg!(*_), shim_sig_arg!(i32), shim_sig_arg!(libc::off64_t)], /* c_variadic */ false);
 /// ```
 #[macro_export]
 macro_rules! shim_sig_args_sep {
     ($ecx:ident, [$($tt:tt)*]) => {
-        shim_sig_args_sep!(@ $ecx [] [] $($tt)*)
+        shim_sig_args_sep!(@ $ecx [] [] [] $($tt)*)
+    };
+    // Resolve the arguments of a signature and invoke a callback macro
+    // with the results of this macro.
+    (@callback $ecx:ident [$($tt:tt)*] $cb:ident!($($args:tt)*)) => {
+        shim_sig_args_sep! { @ $ecx [$cb $($args)*] [] [] $($tt)* }
     };
 
     // All below matchers form a fairly simple iterator over the input.
@@ -79,25 +84,38 @@ macro_rules! shim_sig_args_sep {
 
     // Handles `,` token - take collected type and call shim_sig_arg on it.
     // Append the result to the final output.
-    (@ $ecx:ident [$($final:tt)*] [$($collected:tt)*] , $($tt:tt)*) => {
-        shim_sig_args_sep!(@ $ecx [$($final)* shim_sig_arg!($ecx, $($collected)*), ] [] $($tt)*)
+    (@ $ecx:ident $cb:tt [$($final:tt)*] [$($collected:tt)*] , $($tt:tt)*) => {
+        shim_sig_args_sep! { @ $ecx $cb [$($final)* shim_sig_arg!($ecx, $($collected)*), ] [] $($tt)* }
     };
     // Handle non-comma token - append to collected type.
-    (@ $ecx:ident [$($final:tt)*] [$($collected:tt)*] $first:tt $($tt:tt)*) => {
-        shim_sig_args_sep!(@ $ecx [$($final)*] [$($collected)* $first] $($tt)*)
+    (@ $ecx:ident $cb:tt [$($final:tt)*] [$($collected:tt)*] $first:tt $($tt:tt)*) => {
+        shim_sig_args_sep! { @ $ecx $cb [$($final)*] [$($collected)* $first] $($tt)* }
     };
     // No more tokens, trailing `...` - emit final output, indicate ecx is variadic.
-    (@ $ecx:ident [$($final:tt)*] [...] ) => {
-        ([$($final)*], true)
+    (@ $ecx:ident $cb:tt [$($final:tt)*] [...] ) => {
+        shim_sig_args_sep! { @emit $cb [$($final)*] true }
     };
     // No more tokens - emit final output, including final non-comma type.
-    (@ $ecx:ident [$($final:tt)*] [$($collected:tt)+] ) => {
-        ([$($final)* shim_sig_arg!($ecx, $($collected)*)], false)
+    (@ $ecx:ident $cb:tt [$($final:tt)*] [$($collected:tt)+] ) => {
+        shim_sig_args_sep! { @emit $cb [$($final)* shim_sig_arg!($ecx, $($collected)*)] false }
     };
     // No more tokens, empty collector - emit final output.
-    (@ $ecx:ident [$($final:tt)*] [] ) => {
-        ([$($final)*], false)
+    (@ $ecx:ident $cb:tt [$($final:tt)*] [] ) => {
+        shim_sig_args_sep! { @emit $cb [$($final)*] false }
     };
+
+    // The parsing of the arguments is finished. Depending on whether there is a callback
+    // we either produce `([..args], c_variadic)` or invoke the callback macro with
+    // `[..args] [c_variadic]`.
+
+    // There was no callback specified - output a tuple with the results of this macro.
+    (@emit [] [$($args:tt)*] $variadic:literal) => {
+        ([$($args)*], $variadic)
+    };
+    // There was a callback macro specified - invoke this with the results of this macro.
+    (@emit [$cb:ident $($cb_args:tt)*] [$($args:tt)*] $variadic:tt) => {
+        $cb! { $($cb_args)* [$($args)*] [$variadic] }
+    }
 }
 
 /// Helper for `shim_sig!`.
