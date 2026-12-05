@@ -32,6 +32,8 @@ fn main() {
     test_poll_nfds_too_big();
     test_readiness_event_after_poll_blocked();
     test_poll_race();
+    test_poll_error();
+    test_poll_hup();
 }
 
 /// Test that the readiness written into the `revents` field on an interest
@@ -237,4 +239,56 @@ fn test_poll_race() {
     // Read from the static mut variable.
     assert_eq!(unsafe { VAL }, 1);
     thread1.join().unwrap();
+}
+
+fn test_poll_error() {
+    // Create a socketpair instance.
+    let mut fds = [-1, -1];
+    errno_check(unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, fds.as_mut_ptr()) });
+
+    // Write to fds[0]
+    libc_utils::write_all(fds[0], b"abcde").unwrap();
+
+    // Close fds[1].
+    // POLLERR will be triggered if we close peer fd that still has data in its read buffer.
+    errno_check(unsafe { libc::close(fds[1]) });
+
+    // Check poll state. POLLERR and POLLHUP are always checked.
+    let mut interests = [libc::pollfd { fd: fds[0], events: 0, revents: 0 }];
+    let ready = unsafe {
+        errno_result(libc::poll(interests.as_mut_ptr(), interests.len() as libc::nfds_t, -1))
+            .unwrap()
+    };
+    assert_eq!(ready, 1);
+    assert_eq!(interests[0].revents, libc::POLLHUP | libc::POLLERR);
+}
+
+fn test_poll_hup() {
+    // RDHUP does not exist on macos.
+    const POLLRDHUP: i16 = cfg_select! {
+        target_vendor = "apple" => 0,
+        _ => libc::POLLRDHUP,
+    };
+
+    // Create a socketpair instance.
+    let mut fds = [-1, -1];
+    errno_check(unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, fds.as_mut_ptr()) });
+
+    // Write to fds[0]
+    libc_utils::write_all(fds[0], b"abcde").unwrap();
+    // Read all that.
+    libc_utils::read_exact_array::<5>(fds[1]).unwrap();
+
+    // Close fds[1].
+    // POLLHUP but not POLLERR will be triggered if we close peer fd that still has data in its read buffer.
+    errno_check(unsafe { libc::close(fds[1]) });
+
+    // Check poll state. POLLHUP is always checked.
+    let mut interests = [libc::pollfd { fd: fds[0], events: POLLRDHUP, revents: 0 }];
+    let ready = unsafe {
+        errno_result(libc::poll(interests.as_mut_ptr(), interests.len() as libc::nfds_t, -1))
+            .unwrap()
+    };
+    assert_eq!(ready, 1);
+    assert_eq!(interests[0].revents, libc::POLLHUP | POLLRDHUP);
 }
