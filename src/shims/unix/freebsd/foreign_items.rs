@@ -140,7 +140,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             // FIXME: This does not have a direct test (#3179).
             "sysctl" => {
                 let [names, name_len, old_p, old_len_p, new_p, new_p_len] = ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*i32, u32, *_, *u32, *_, u32) -> i32),
+                    shim_sig!(extern "C" fn(*i32, u32, *_, *u32, *_, usize) -> i32),
                     (link_name, abi, args),
                 )?;
                 ecx.sysctl(names, name_len, old_p, old_len_p, new_p, new_p_len, dest)?;
@@ -225,7 +225,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // newlen set to 0
         // So we make sure the user never wants to update a name.
         if !ecx.ptr_is_null(ecx.read_pointer(&new_p)?)?
-            && ecx.read_scalar(&new_p_len)?.to_u32()? != 0
+            && ecx.read_scalar(&new_p_len)?.to_target_usize(ecx)? != 0
         {
             throw_unsup_format!("`sysctl` does not support setting new values");
         }
