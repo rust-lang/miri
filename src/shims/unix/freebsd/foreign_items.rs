@@ -138,123 +138,12 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
             // We only implement `sysctl` to support `std::env::current_exe` for now.
             // FIXME: This does not have a direct test (#3179).
-            "sysctl" => 'sysctl: {
+            "sysctl" => {
                 let [names, name_len, old_p, old_len_p, new_p, new_p_len] = this.check_shim_sig(
                     shim_sig!(extern "C" fn(*i32, u32, *_, *u32, *_, u32) -> i32),
                     (link_name, abi, args),
                 )?;
-                // Reject if isolation is enabled.
-                if let IsolatedOp::Reject(reject_with) = this.machine.isolated_op {
-                    this.reject_in_isolation("`sysctl`", reject_with)?;
-                    this.set_errno_and_return_neg1(ErrorKind::PermissionDenied, dest)?;
-                    break 'sysctl;
-                }
-
-                let names = this.deref_pointer(&names)?;
-                let name_len = this.read_scalar(&name_len)?.to_u32()?;
-
-                let old_p = this.read_pointer(&old_p)?;
-                let old_len_place = this.deref_pointer(&old_len_p)?;
-                let old_len_p = this.read_pointer(&old_len_p)?;
-
-                let ctl_maxname = u32::try_from(this.eval_libc_i32("CTL_MAXNAME"))
-                    .expect("CTL_MAXNAME is always positive");
-                let ctl_kern = this.eval_libc_i32("CTL_KERN");
-                let kern_proc = this.eval_libc_i32("KERN_PROC");
-                let kern_proc_path = this.eval_libc_i32("KERN_PROC_PATHNAME");
-
-                // Man page: If a new value is not to be set, newp should be set to NULL and
-                // newlen set to 0
-                // So we make sure the user never wants to update a name.
-                if !this.ptr_is_null(this.read_pointer(&new_p)?)?
-                    && this.read_scalar(&new_p_len)?.to_u32()? != 0
-                {
-                    throw_unsup_format!("`sysctl` does not support setting new values");
-                }
-
-                // Man page: If	the old value is not desired, oldp and oldlenp should be set to NULL.
-                //
-                // If either `old_p` or `old_len_p` are null, it depends (see below in this function):
-                //    - old_p is null: `old_len_p` would be overwritten with the length of the current name
-                //    - old_p_len is null: the buffer in `old_p` is considered empty and nothing is written
-                //
-                // Nothing to do for us here.
-                if this.ptr_is_null(old_p)? && this.ptr_is_null(old_len_p)? {
-                    break 'sysctl;
-                }
-
-                if name_len < 2 || name_len > ctl_maxname {
-                    this.set_errno_and_return_neg1(LibcError("EINVAL"), dest)?;
-                    break 'sysctl;
-                }
-
-                let first_name =
-                    this.read_scalar(&this.project_c_array_field(&names, 0)?)?.to_i32()?;
-                let second_name =
-                    this.read_scalar(&this.project_c_array_field(&names, 1)?)?.to_i32()?;
-
-                if first_name != ctl_kern {
-                    throw_unsup_format!(
-                        "`sysctl` only accepts `CTL_KERN` as top-level name to support `std::env::current_exe`"
-                    )
-                }
-                if second_name != kern_proc {
-                    throw_unsup_format!(
-                        "`sysctl` only accepts `KERN_PROC` as a second-level name to support `std::env::current_exe`"
-                    );
-                }
-                // `CTL_KERN.KERN_PROC` does not support name lengths less than 4.
-                // Man page: The name array specifies an intermediate rather than a terminal name.
-                if name_len < 4 {
-                    this.set_errno_and_return_neg1(LibcError("ENOTDIR"), dest)?;
-                    break 'sysctl;
-                };
-
-                let third_name =
-                    this.read_scalar(&this.project_c_array_field(&names, 2)?)?.to_i32()?;
-                let last_name =
-                    this.read_scalar(&this.project_c_array_field(&names, 3)?)?.to_i32()?;
-
-                if third_name != kern_proc_path {
-                    throw_unsup_format!(
-                        "`sysctl` only accepts `KERN_PROC_PATHNAME` as a third-level name to support `std::env::current_exe`"
-                    );
-                }
-                // We only support the current process due to `std::env::current_exe`.
-                if last_name != -1 {
-                    throw_unsup_format!(
-                        "`sysctl` only supports returning the current process' path"
-                    );
-                }
-
-                let old_len = this.read_scalar(&old_len_place)?.to_u32()?;
-                let old_len_u64 = u64::from(old_len); // we need both u32 and u64...
-                match std::env::current_exe() {
-                    Ok(path) => {
-                        if this.ptr_is_null(old_p)? {
-                            // Man page: The size of the available data can be determined by calling
-                            // sysctl() with the NULL argument for oldp.
-                            let path_name_len = u64::try_from(
-                                path.as_path().as_os_str().as_encoded_bytes().len().strict_add(1),
-                            )
-                            .unwrap();
-                            this.write_int(path_name_len, &old_len_place)?;
-                            this.write_int(0, dest)?
-                        } else {
-                            // Man page: If the amount of data available is greater than the
-                            // size of the buffer supplied, the call supplies as much data as
-                            // fits in the buffer provided and returns with the error
-                            // code ENOMEM
-                            let (_, _) = this.write_path_to_c_str_truncated(
-                                path.as_path(),
-                                old_p,
-                                old_len_u64,
-                            )?;
-                            this.set_errno_and_return_neg1(LibcError("ENOMEM"), dest)?
-                        }
-                    }
-                    Err(err) => this.set_errno_and_return_neg1(err, dest)?,
-                }
+                this.sysctl(names, name_len, old_p, old_len_p, new_p, new_p_len, dest)?;
             }
 
             // Synchronization primitives
@@ -299,5 +188,125 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             _ => return interp_ok(EmulateItemResult::NotSupported),
         }
         interp_ok(EmulateItemResult::NeedsReturn)
+    }
+
+    fn sysctl(
+        &mut self,
+        names: OpTy<'tcx>,
+        name_len: OpTy<'tcx>,
+        old_p: OpTy<'tcx>,
+        old_len_p: OpTy<'tcx>,
+        new_p: OpTy<'tcx>,
+        new_p_len: OpTy<'tcx>,
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
+        let this = self.eval_context_mut();
+        // Reject if isolation is enabled.
+        if let IsolatedOp::Reject(reject_with) = this.machine.isolated_op {
+            this.reject_in_isolation("`sysctl`", reject_with)?;
+            this.set_errno_and_return_neg1(ErrorKind::PermissionDenied, dest)?;
+            return interp_ok(());
+        }
+
+        let names = this.deref_pointer(&names)?;
+        let name_len = this.read_scalar(&name_len)?.to_u32()?;
+
+        let old_p = this.read_pointer(&old_p)?;
+        let old_len_place = this.deref_pointer(&old_len_p)?;
+        let old_len_p = this.read_pointer(&old_len_p)?;
+
+        let ctl_maxname = u32::try_from(this.eval_libc_i32("CTL_MAXNAME"))
+            .expect("CTL_MAXNAME is always positive");
+        let ctl_kern = this.eval_libc_i32("CTL_KERN");
+        let kern_proc = this.eval_libc_i32("KERN_PROC");
+        let kern_proc_path = this.eval_libc_i32("KERN_PROC_PATHNAME");
+
+        // Man page: If a new value is not to be set, newp should be set to NULL and
+        // newlen set to 0
+        // So we make sure the user never wants to update a name.
+        if !this.ptr_is_null(this.read_pointer(&new_p)?)?
+            && this.read_scalar(&new_p_len)?.to_u32()? != 0
+        {
+            throw_unsup_format!("`sysctl` does not support setting new values");
+        }
+
+        // Man page: If	the old value is not desired, oldp and oldlenp should be set to NULL.
+        //
+        // If either `old_p` or `old_len_p` are null, it depends (see below in this function):
+        //    - old_p is null: `old_len_p` would be overwritten with the length of the current name
+        //    - old_p_len is null: the buffer in `old_p` is considered empty and nothing is written
+        //
+        // Nothing to do for us here.
+        if this.ptr_is_null(old_p)? && this.ptr_is_null(old_len_p)? {
+            return interp_ok(());
+        }
+
+        if name_len < 2 || name_len > ctl_maxname {
+            this.set_errno_and_return_neg1(LibcError("EINVAL"), dest)?;
+            return interp_ok(());
+        }
+
+        // Now we check that the name input is `CTL_KERN.KERN_PROC.KERN_PROC_PATHNAME.-1` to
+        // support `current_exe`.
+
+        let first_name = this.read_scalar(&this.project_c_array_field(&names, 0)?)?.to_i32()?;
+        let second_name = this.read_scalar(&this.project_c_array_field(&names, 1)?)?.to_i32()?;
+
+        if first_name != ctl_kern {
+            throw_unsup_format!(
+                "`sysctl` only accepts `CTL_KERN` as top-level name to support `std::env::current_exe`"
+            )
+        }
+        if second_name != kern_proc {
+            throw_unsup_format!(
+                "`sysctl` only accepts `KERN_PROC` as a second-level name to support `std::env::current_exe`"
+            );
+        }
+        // `CTL_KERN.KERN_PROC` does not support name lengths less than 4.
+        // Man page: The name array specifies an intermediate rather than a terminal name.
+        if name_len < 4 {
+            this.set_errno_and_return_neg1(LibcError("ENOTDIR"), dest)?;
+            return interp_ok(());
+        };
+
+        let third_name = this.read_scalar(&this.project_c_array_field(&names, 2)?)?.to_i32()?;
+        let last_name = this.read_scalar(&this.project_c_array_field(&names, 3)?)?.to_i32()?;
+
+        if third_name != kern_proc_path {
+            throw_unsup_format!(
+                "`sysctl` only accepts `KERN_PROC_PATHNAME` as a third-level name to support `std::env::current_exe`"
+            );
+        }
+        // We only support the current process due to `std::env::current_exe`.
+        if last_name != -1 {
+            throw_unsup_format!("`sysctl` only supports returning the current process' path");
+        }
+
+        let old_len = this.read_scalar(&old_len_place)?.to_u32()?;
+        let old_len_u64 = u64::from(old_len); // we need both u32 and u64...
+        match std::env::current_exe() {
+            Ok(path) => {
+                if this.ptr_is_null(old_p)? {
+                    // Man page: The size of the available data can be determined by calling
+                    // sysctl() with the NULL argument for oldp.
+                    let path_name_len = u64::try_from(
+                        path.as_path().as_os_str().as_encoded_bytes().len().strict_add(1),
+                    )
+                    .unwrap();
+                    this.write_int(path_name_len, &old_len_place)?;
+                    this.write_int(0, dest)?
+                } else {
+                    // Man page: If the amount of data available is greater than the
+                    // size of the buffer supplied, the call supplies as much data as
+                    // fits in the buffer provided and returns with the error
+                    // code ENOMEM
+                    let (_, _) =
+                        this.write_path_to_c_str_truncated(path.as_path(), old_p, old_len_u64)?;
+                    this.set_errno_and_return_neg1(LibcError("ENOMEM"), dest)?
+                }
+            }
+            Err(err) => this.set_errno_and_return_neg1(err, dest)?,
+        };
+        interp_ok(())
     }
 }
