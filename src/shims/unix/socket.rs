@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use rustc_abi::Size;
 use rustc_target::spec::Os;
+use socket2::TcpKeepalive;
 
 use crate::helpers::Flags;
 use crate::shims::files::FdNum;
@@ -1113,6 +1114,12 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let ecx = self.eval_context_ref();
 
         let opt_tcp_nodelay = ecx.eval_libc_i32("TCP_NODELAY");
+        let opt_tcp_keepidle = if matches!(ecx.tcx.sess.target.os, Os::MacOs) {
+            // On macOS, the socket option is called TCP_KEEPALIVE instead of TCP_KEEPIDLE.
+            ecx.eval_libc_i32("TCP_KEEPALIVE")
+        } else {
+            ecx.eval_libc_i32("TCP_KEEPIDLE")
+        };
 
         if matches!(ecx.tcx.sess.target.os, Os::Linux | Os::Android) {
             let opt_so_quickack = ecx.eval_libc_i32("TCP_QUICKACK");
@@ -1149,6 +1156,36 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             let nodelay = ecx.read_scalar(&option_value)?.to_i32()? != 0;
 
             return interp_ok(socket.set_tcp_nodelay(nodelay).map_err(IoError::HostError));
+        } else if option == opt_tcp_keepidle {
+            cfg_select! {
+                windows => {
+                    // Omitting the `with_interval` on `socket2::TcpKeepalive` resets
+                    // TCP_KEEPINTVL to the default value on Windows hosts. Since we cannot
+                    // query the TCP_KEEPINTVL option on such hosts, we cannot achieve
+                    // the expected behavior.
+                    throw_unsup_format!(
+                        "setsockopt: the TCP_KEEPIDLE option is not supported on Windows hosts"
+                    )
+                }
+                _ => {
+                    if value_len != 4 {
+                        // Option value should be C-uint which is usually 4 bytes.
+                        return interp_ok(Err(LibcError("EINVAL")));
+                    }
+                    let option_value = ecx.ptr_to_mplace(value_ptr, ecx.machine.layouts.i32);
+                    let value = ecx.read_scalar(&option_value)?.to_u32()?;
+
+                    let tcp_keepalive = if option == opt_tcp_keepidle {
+                        TcpKeepalive::new().with_time(Duration::from_secs(u64::from(value)))
+                    } else {
+                        unreachable!()
+                    };
+
+                    return interp_ok(
+                        socket.set_tcp_keepalive(&tcp_keepalive).map_err(IoError::HostError),
+                    );
+                }
+            }
         }
 
         throw_unsup_format!("setsockopt: option {option:#x} is unsupported for level IPPROTO_TCP");
@@ -1351,6 +1388,12 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let ecx = self.eval_context_mut();
 
         let opt_tcp_nodelay = ecx.eval_libc_i32("TCP_NODELAY");
+        let opt_tcp_keepidle = if matches!(ecx.tcx.sess.target.os, Os::MacOs) {
+            // On macOS, the socket option is called TCP_KEEPALIVE instead of TCP_KEEPIDLE.
+            ecx.eval_libc_i32("TCP_KEEPALIVE")
+        } else {
+            ecx.eval_libc_i32("TCP_KEEPIDLE")
+        };
 
         if matches!(ecx.tcx.sess.target.os, Os::Linux | Os::Android) {
             let opt_so_quickack = ecx.eval_libc_i32("TCP_QUICKACK");
@@ -1388,6 +1431,36 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             let value_buffer = ecx.allocate(ecx.machine.layouts.i32, MemoryKind::Stack)?;
             ecx.write_int(i32::from(nodelay), &value_buffer)?;
             return interp_ok(Ok(value_buffer));
+        } else if option == opt_tcp_keepidle {
+            cfg_select! {
+                windows => {
+                    // We cannot query the TCP_KEEPIDLE option on Windows hosts.
+                    throw_unsup_format!(
+                        "getsockopt: the TCP_KEEPIDLE option is not supported on Windows hosts"
+                    )
+                }
+                _ => {
+                    let duration = match socket.tcp_keepalive_time() {
+                        Ok(duration) => duration,
+                        Err(e) => return interp_ok(Err(IoError::HostError(e))),
+                    };
+
+                    let secs_exact = duration.as_secs();
+                    // We need to convert the 8-byte seconds into a 4-byte integer. We don't want to
+                    // turns a non-zero duration into zero since this may have special meaning on some
+                    // platforms.
+                    let secs = if secs_exact == 0 && duration.subsec_nanos() != 0 {
+                        1
+                    } else {
+                        secs_exact
+                    };
+
+                    // Allocate new buffer on the stack with the `u32` layout.
+                    let value_buffer = ecx.allocate(ecx.machine.layouts.u32, MemoryKind::Stack)?;
+                    ecx.write_int(secs, &value_buffer)?;
+                    return interp_ok(Ok(value_buffer));
+                }
+            }
         }
 
         throw_unsup_format!("getsockopt: option {option:#x} is unsupported for level IPPROTO_TCP");
