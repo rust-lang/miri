@@ -2,6 +2,11 @@
 //@compile-flags: -Zmiri-disable-isolation -Zmiri-fixed-schedule
 //@run-native
 
+// The TCP_KEEPIDLE and TCP_KEEPINTVL socket options are only supported on non-Windows hosts.
+//@revisions: windows_host unix_host
+//@[unix_host] ignore-host: windows
+//@[windows_host] only-host: windows
+
 #[path = "../../utils/libc.rs"]
 #[macro_use]
 mod libc_utils;
@@ -15,6 +20,12 @@ use std::{mem, ptr, thread};
 use libc_utils::*;
 
 const TEST_BYTES: &[u8] = b"these are some test bytes!";
+
+const TCP_KEEPIDLE: libc::c_int = cfg_select! {
+    // On macOS the TCP_KEEPIDLE socket option is called TCP_KEEPALIVE.
+    target_os = "macos" => libc::TCP_KEEPALIVE,
+    _ => libc::TCP_KEEPIDLE,
+};
 
 fn yield_now() {
     if cfg!(miri) {
@@ -58,6 +69,9 @@ fn main() {
     test_sockopt_sndtimeo();
     test_sockopt_rcvtimeo();
     test_sockopt_reuseaddr();
+    test_sockopt_keepidle();
+    test_sockopt_keepintvl();
+    test_sockopt_keepcnt();
 
     test_unblock_after_socket_close();
 }
@@ -951,6 +965,123 @@ fn test_sockopt_reuseaddr() {
         net::getsockopt::<libc::c_int>(client_sockfd, libc::SOL_SOCKET, libc::SO_REUSEADDR)
             .unwrap();
     assert_eq!(reuseaddr, 0);
+}
+
+/// Test setting and reading the TCP_KEEPIDLE socket option.
+/// Ensure that the TCP_KEEPINTVL and TCP_KEEPCNT options aren't
+/// affected when changing TCP_KEEPIDLE.
+fn test_sockopt_keepidle() {
+    if cfg!(windows_host) {
+        // The TCP_KEEPIDLE socket option is not supported on Windows hosts.
+        return;
+    }
+
+    let (server_sockfd, addr) = net::make_tcp_listener_ipv4().unwrap();
+    let client_sockfd =
+        unsafe { errno_result(libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0)).unwrap() };
+
+    net::connect_ipv4(client_sockfd, addr).unwrap();
+    let (_peerfd, _) = net::accept_ipv4(server_sockfd).unwrap();
+
+    // Set TCP_KEEPINTVL and TCP_KEEPCNT options to some arbitrary values.
+    net::setsockopt(client_sockfd, libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 55 as libc::c_int)
+        .unwrap();
+    net::setsockopt(client_sockfd, libc::IPPROTO_TCP, libc::TCP_KEEPCNT, 44 as libc::c_int)
+        .unwrap();
+
+    // Set and get the TCP_KEEPIDLE option, and ensure that TCP_KEEPINTVL and TCP_KEEPCNT are unchanged.
+    net::setsockopt(client_sockfd, libc::IPPROTO_TCP, TCP_KEEPIDLE, 33 as libc::c_int).unwrap();
+    let keepidle =
+        net::getsockopt::<libc::c_int>(client_sockfd, libc::IPPROTO_TCP, TCP_KEEPIDLE).unwrap();
+    assert_eq!(keepidle, 33);
+
+    let keepintvl =
+        net::getsockopt::<libc::c_int>(client_sockfd, libc::IPPROTO_TCP, libc::TCP_KEEPINTVL)
+            .unwrap();
+    assert_eq!(keepintvl, 55);
+    let keepcnt =
+        net::getsockopt::<libc::c_int>(client_sockfd, libc::IPPROTO_TCP, libc::TCP_KEEPCNT)
+            .unwrap();
+    assert_eq!(keepcnt, 44);
+}
+
+/// Test setting and reading the TCP_KEEPINTVL socket option.
+/// Ensure that the TCP_KEEPIDLE and TCP_KEEPCNT options aren't
+/// affected when changing TCP_KEEPINTVL.
+fn test_sockopt_keepintvl() {
+    if cfg!(windows_host) {
+        // The TCP_KEEPINTVL socket option is not supported on Windows hosts.
+        return;
+    }
+
+    let (server_sockfd, addr) = net::make_tcp_listener_ipv4().unwrap();
+    let client_sockfd =
+        unsafe { errno_result(libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0)).unwrap() };
+
+    net::connect_ipv4(client_sockfd, addr).unwrap();
+    let (_peerfd, _) = net::accept_ipv4(server_sockfd).unwrap();
+
+    // Set TCP_KEEPIDLE and TCP_KEEPCNT options to some arbitrary values.
+    net::setsockopt(client_sockfd, libc::IPPROTO_TCP, TCP_KEEPIDLE, 55 as libc::c_int).unwrap();
+    net::setsockopt(client_sockfd, libc::IPPROTO_TCP, libc::TCP_KEEPCNT, 44 as libc::c_int)
+        .unwrap();
+
+    // Set and get the TCP_KEEPINTVL option, and ensure that TCP_KEEPIDLE and TCP_KEEPCNT are unchanged.
+    net::setsockopt(client_sockfd, libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 33 as libc::c_int)
+        .unwrap();
+    let keepintvl =
+        net::getsockopt::<libc::c_int>(client_sockfd, libc::IPPROTO_TCP, libc::TCP_KEEPINTVL)
+            .unwrap();
+    assert_eq!(keepintvl, 33);
+
+    let keepidle =
+        net::getsockopt::<libc::c_int>(client_sockfd, libc::IPPROTO_TCP, TCP_KEEPIDLE).unwrap();
+    assert_eq!(keepidle, 55);
+    let keepcnt =
+        net::getsockopt::<libc::c_int>(client_sockfd, libc::IPPROTO_TCP, libc::TCP_KEEPCNT)
+            .unwrap();
+    assert_eq!(keepcnt, 44);
+}
+
+/// Test setting and reading the TCP_KEEPCNT socket option.
+/// Ensure that the TCP_KEEPIDLE and TCP_KEEPINTVL options aren't
+/// affected when changing TCP_KEEPCNT.
+fn test_sockopt_keepcnt() {
+    let (server_sockfd, addr) = net::make_tcp_listener_ipv4().unwrap();
+    let client_sockfd =
+        unsafe { errno_result(libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0)).unwrap() };
+
+    net::connect_ipv4(client_sockfd, addr).unwrap();
+    let (_peerfd, _) = net::accept_ipv4(server_sockfd).unwrap();
+
+    if !cfg!(windows_host) {
+        // The TCP_KEEPIDLE and TCP_KEEPINTVL options are only supported on non-Windows hosts.
+
+        // Set TCP_KEEPIDLE and TCP_KEEPINTVL options to some arbitrary values.
+        net::setsockopt(client_sockfd, libc::IPPROTO_TCP, TCP_KEEPIDLE, 55 as libc::c_int).unwrap();
+        net::setsockopt(client_sockfd, libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 44 as libc::c_int)
+            .unwrap();
+    }
+
+    // Set and get the TCP_KEEPCNT option, and ensure that TCP_KEEPIDLE and TCP_KEEPINTVL are unchanged.
+    net::setsockopt(client_sockfd, libc::IPPROTO_TCP, libc::TCP_KEEPCNT, 33 as libc::c_int)
+        .unwrap();
+    let keepcnt =
+        net::getsockopt::<libc::c_int>(client_sockfd, libc::IPPROTO_TCP, libc::TCP_KEEPCNT)
+            .unwrap();
+    assert_eq!(keepcnt, 33);
+
+    if !cfg!(windows_host) {
+        // The TCP_KEEPIDLE and TCP_KEEPINTVL options are only supported on non-Windows hosts.
+
+        let keepidle =
+            net::getsockopt::<libc::c_int>(client_sockfd, libc::IPPROTO_TCP, TCP_KEEPIDLE).unwrap();
+        assert_eq!(keepidle, 55);
+        let keepintvl =
+            net::getsockopt::<libc::c_int>(client_sockfd, libc::IPPROTO_TCP, libc::TCP_KEEPINTVL)
+                .unwrap();
+        assert_eq!(keepintvl, 44);
+    }
 }
 
 /// Test that a thread which is blocked on a socket gets unblocked once
