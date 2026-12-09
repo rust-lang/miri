@@ -65,8 +65,10 @@ pub struct ExposedCache(UniValMap<ExposedCacheNode>);
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 struct ExposedCacheNode {
     /// How many local nodes (in this subtree) are exposed with write permissions.
+    /// `u16::MAX` gets treated as infinity (i.e. we do not know how many local nodes are exposed).
     local_writes: u16,
     /// How many local nodes (in this subtree) are exposed with read permissions.
+    /// `u16::MAX` gets treated as infinity (i.e. we do not know how many local nodes are exposed).
     local_reads: u16,
 }
 
@@ -106,14 +108,17 @@ impl ExposedCache {
         // always exists a foreign exposed node.
         // (We cannot bake this into the root's count as then if `node == root` it would
         // affect both `total` and `local`.)
-        let total_num = total_num.strict_add(u16::from(is_wildcard_tree));
+        let total_num = total_num.saturating_add(u16::from(is_wildcard_tree));
 
         use WildcardAccessRelatedness::*;
         let relatedness = if total_num == 0 {
             // we return None if the tree does not contain any valid exposed nodes.
             None
         } else {
-            Some(if total_num == local_num {
+            // If `total_num` is `u16::MAX` (i.e. infinity) then we don't know the actual number
+            // of exposed children, so we cannot know whether it is equal to `local_num`.
+            // To not introduce any false UB, we never treat accesses as local in these cases.
+            Some(if total_num != u16::MAX && total_num == local_num {
                 // If all valid exposed nodes are local to this node then the access is local.
                 LocalAccess
             } else if local_num == 0 {
@@ -168,13 +173,17 @@ impl ExposedCache {
 
             use WildcardAccessLevel::*;
             match (from, to) {
-                (None | Read, Write) => state.local_writes = state.local_writes.strict_add(1),
-                (Write, None | Read) => state.local_writes = state.local_writes.strict_sub(1),
+                (None | Read, Write) => state.local_writes = state.local_writes.saturating_add(1),
+                // If `local_writes` is `u16::MAX` we treat it like infinity and subtracting from infinity results in infinity.
+                (Write, None | Read) if state.local_writes != u16::MAX =>
+                    state.local_writes = state.local_writes.strict_sub(1),
                 _ => {}
             }
             match (from, to) {
-                (None, Read | Write) => state.local_reads = state.local_reads.strict_add(1),
-                (Read | Write, None) => state.local_reads = state.local_reads.strict_sub(1),
+                (None, Read | Write) => state.local_reads = state.local_reads.saturating_add(1),
+                // If `local_reads` is `u16::MAX` we treat it like infinity and subtracting from infinity results in infinity.
+                (Read | Write, None) if state.local_reads != u16::MAX =>
+                    state.local_reads = state.local_reads.strict_sub(1),
                 _ => {}
             }
             next_id = node.parent;
