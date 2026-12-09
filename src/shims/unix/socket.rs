@@ -1120,6 +1120,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         } else {
             ecx.eval_libc_i32("TCP_KEEPIDLE")
         };
+        let opt_tcp_keepintvl = ecx.eval_libc_i32("TCP_KEEPINTVL");
 
         if matches!(ecx.tcx.sess.target.os, Os::Linux | Os::Android) {
             let opt_so_quickack = ecx.eval_libc_i32("TCP_QUICKACK");
@@ -1156,15 +1157,15 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             let nodelay = ecx.read_scalar(&option_value)?.to_i32()? != 0;
 
             return interp_ok(socket.set_tcp_nodelay(nodelay).map_err(IoError::HostError));
-        } else if option == opt_tcp_keepidle {
+        } else if option == opt_tcp_keepidle || option == opt_tcp_keepintvl {
             cfg_select! {
                 windows => {
-                    // Omitting the `with_interval` on `socket2::TcpKeepalive` resets
-                    // TCP_KEEPINTVL to the default value on Windows hosts. Since we cannot
-                    // query the TCP_KEEPINTVL option on such hosts, we cannot achieve
+                    // Omitting the `with_interval`/`with_time` on `socket2::TcpKeepalive` resets
+                    // TCP_KEEPINTVL/TCP_KEEPIDLE to the default value on Windows hosts. Since we cannot
+                    // query the TCP_KEEPINTVL/TCP_KEEPIDLE option on such hosts, we cannot achieve
                     // the expected behavior.
                     throw_unsup_format!(
-                        "setsockopt: the TCP_KEEPIDLE option is not supported on Windows hosts"
+                        "setsockopt: the TCP_KEEPIDLE and TCP_KEEPINTVL options are not supported on Windows hosts"
                     )
                 }
                 _ => {
@@ -1177,6 +1178,8 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
                     let tcp_keepalive = if option == opt_tcp_keepidle {
                         TcpKeepalive::new().with_time(Duration::from_secs(u64::from(value)))
+                    } else if option == opt_tcp_keepintvl {
+                        TcpKeepalive::new().with_interval(Duration::from_secs(u64::from(value)))
                     } else {
                         unreachable!()
                     };
@@ -1394,6 +1397,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         } else {
             ecx.eval_libc_i32("TCP_KEEPIDLE")
         };
+        let opt_tcp_keepintvl = ecx.eval_libc_i32("TCP_KEEPINTVL");
 
         if matches!(ecx.tcx.sess.target.os, Os::Linux | Os::Android) {
             let opt_so_quickack = ecx.eval_libc_i32("TCP_QUICKACK");
@@ -1431,16 +1435,22 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             let value_buffer = ecx.allocate(ecx.machine.layouts.i32, MemoryKind::Stack)?;
             ecx.write_int(i32::from(nodelay), &value_buffer)?;
             return interp_ok(Ok(value_buffer));
-        } else if option == opt_tcp_keepidle {
+        } else if option == opt_tcp_keepidle || option == opt_tcp_keepintvl {
             cfg_select! {
                 windows => {
-                    // We cannot query the TCP_KEEPIDLE option on Windows hosts.
+                    // We cannot query the TCP_KEEPIDLE/TCP_KEEPINTVL option on Windows hosts.
                     throw_unsup_format!(
-                        "getsockopt: the TCP_KEEPIDLE option is not supported on Windows hosts"
+                        "getsockopt: the TCP_KEEPIDLE and TCP_KEEPINTVL options are not supported on Windows hosts"
                     )
                 }
                 _ => {
-                    let duration = match socket.tcp_keepalive_time() {
+                    let result = if option == opt_tcp_keepidle {
+                        socket.tcp_keepalive_time()
+                    } else {
+                        socket.tcp_keepalive_interval()
+                    };
+
+                    let duration = match result {
                         Ok(duration) => duration,
                         Err(e) => return interp_ok(Err(IoError::HostError(e))),
                     };
