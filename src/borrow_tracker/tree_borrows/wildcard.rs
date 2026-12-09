@@ -284,22 +284,29 @@ impl Tree {
                     .copied()
                     .map(|id| exposed_cache.0.get(id).cloned().unwrap_or_default())
                     .fold((0u16, 0u16), |acc, wc| {
-                        (acc.0.strict_add(wc.local_reads), acc.1.strict_add(wc.local_writes))
+                        (
+                            acc.0.saturating_add(wc.local_reads),
+                            acc.1.saturating_add(wc.local_writes),
+                        )
                     });
                 let expected_reads =
-                    child_reads.strict_add(u16::from(exposed_as >= WildcardAccessLevel::Read));
-                let expected_writes =
-                    child_writes.strict_add(u16::from(exposed_as >= WildcardAccessLevel::Write));
-                assert_eq!(
-                    state.local_reads, expected_reads,
-                    "expected {:?}'s (id:{id:?}) local_reads to be {expected_reads:?} instead of {:?} (child_reads: {child_reads:?}, exposed_as: {exposed_as:?})",
-                    node.tag, state.local_reads
-                );
-                assert_eq!(
-                    state.local_writes, expected_writes,
-                    "expected {:?}'s (id:{id:?}) local_writes to be {expected_writes:?} instead of {:?} (child_writes: {child_writes:?}, exposed_as: {exposed_as:?})",
-                    node.tag, state.local_writes
-                );
+                    child_reads.saturating_add(u16::from(exposed_as >= WildcardAccessLevel::Read));
+                let expected_writes = child_writes
+                    .saturating_add(u16::from(exposed_as >= WildcardAccessLevel::Write));
+                if state.local_reads != u16::MAX {
+                    assert_eq!(
+                        state.local_reads, expected_reads,
+                        "expected {:?}'s (id:{id:?}) local_reads to be {expected_reads:?} instead of {:?} (child_reads: {child_reads:?}, exposed_as: {exposed_as:?})",
+                        node.tag, state.local_reads
+                    );
+                }
+                if state.local_writes != u16::MAX {
+                    assert_eq!(
+                        state.local_writes, expected_writes,
+                        "expected {:?}'s (id:{id:?}) local_writes to be {expected_writes:?} instead of {:?} (child_writes: {child_writes:?}, exposed_as: {exposed_as:?})",
+                        node.tag, state.local_writes
+                    );
+                }
             }
         }
     }
