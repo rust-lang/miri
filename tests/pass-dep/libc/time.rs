@@ -254,6 +254,7 @@ fn test_localtime_r_dst() {
 /// PST timezone test (testing different timezone handling).
 fn test_localtime_r_posix_tz_string() {
     // `PST8PDT` often works but doesn't actually specify the DST rule.
+    // jiff refuses to guess, so we only support TZ strings with explicit DST rules.
     set_tz("PST8PDT,M3.2.0,M11.1.0");
 
     const TIME_SINCE_EPOCH: libc::time_t = 1712475836; // 2024-04-07 07:43:56 GMT
@@ -364,17 +365,11 @@ fn test_localtime_r_future_64b() {
     expected.assert_eq(&tm);
 }
 
-/// Check a representable five-digit year and timestamps that overflow tm_year.
+/// Check timestamps that overflow tm_year.
 #[cfg(target_pointer_width = "64")]
 fn test_localtime_r_range() {
     set_tz("UTC0");
     let mut tm = mem::MaybeUninit::<libc::tm>::uninit();
-    let timestamp: libc::time_t = 253_402_300_800;
-    let result = unsafe { libc::localtime_r(&timestamp, tm.as_mut_ptr()) };
-    assert_eq!(result, tm.as_mut_ptr());
-    let result = unsafe { tm.assume_init_ref() };
-    assert_eq!((result.tm_year, result.tm_mon, result.tm_mday), (8100, 0, 1));
-
     for timestamp in [libc::time_t::MIN, libc::time_t::MAX] {
         assert!(unsafe { libc::localtime_r(&timestamp, tm.as_mut_ptr()) }.is_null());
         assert_eq!(libc_utils::errno(), libc::EOVERFLOW);

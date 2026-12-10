@@ -2,8 +2,9 @@ use std::ffi::OsStr;
 use std::sync::atomic;
 use std::time::{Duration, SystemTime};
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use rustc_target::spec::Os;
-use tz::{DateTime, TimeZone, TzError};
 
 use crate::*;
 
@@ -142,57 +143,59 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // The input "represents the number of seconds elapsed since the Epoch,
         // 1970-01-01 00:00:00 +0000 (UTC)".
         let sec_since_epoch: i64 = ecx.read_int::<i64>(&timep)?;
-
-        // Figure out what time zone is in use
-        let tz_name = ecx.get_env_var(OsStr::new("TZ"))?;
-        let tz = match tz_name {
-            None =>
-                TimeZone::local().map_err(|e| {
-                    err_unsup_format!("unable to determine default system timezone: {e}")
-                })?,
-            Some(name) if name.is_empty() => TimeZone::utc(),
-            Some(name) =>
-                if let Some(tz) = name.to_str().and_then(|s| TimeZone::from_posix_tz(s).ok()) {
-                    tz
-                } else {
-                    // Some TZ values accepted by libc need a zoneinfo file here. For example,
-                    // "PST8PDT" omits the DST transition rules that tz-rs needs to parse it.
-                    // Warn before falling back to UTC so the discrepancy is visible.
-                    static DEDUP: atomic::AtomicBool = atomic::AtomicBool::new(false);
-                    if !DEDUP.swap(true, atomic::Ordering::Relaxed) {
-                        ecx.emit_diagnostic(NonHaltingDiagnostic::UnknownTimezone {
-                            timezone: name.to_string_lossy().into_owned(),
-                        });
-                    }
-                    TimeZone::utc()
-                },
-        };
-
-        let dt = match DateTime::from_timespec(sec_since_epoch, 0, tz.as_ref()) {
-            Ok(dt) => dt,
-            Err(TzError::OutOfRange) => {
+        let Ok(timestamp) = Timestamp::new(sec_since_epoch, 0) else {
+            // Dates representable by the 32-bit tm_year field are less than 3 billion
+            // years from the Unix epoch, even after applying a timezone offset.
+            const MAX_SECONDS: i64 = 3_000_000_000 * 366 * 86_400;
+            if !(-MAX_SECONDS..=MAX_SECONDS).contains(&sec_since_epoch) {
                 ecx.set_last_error(LibcError("EOVERFLOW"))?;
                 return ecx.write_pointer(Pointer::null(), dest);
             }
-            Err(e) => throw_unsup_format!("localtime_r: {e}"),
+            throw_unsup_format!(
+                "localtime_r: timestamp {sec_since_epoch} is outside the range supported by Miri"
+            );
         };
-        let Some(tm_year) = dt.year().checked_sub(1900) else {
-            ecx.set_last_error(LibcError("EOVERFLOW"))?;
-            return ecx.write_pointer(Pointer::null(), dest);
+
+        // Figure out what time zone is in use
+        let tz_name = ecx.get_env_var(OsStr::new("TZ"))?;
+        let tz = match TimeZone::try_system_with_tz_env(
+            tz_name.as_ref().map(|x| x.as_encoded_bytes()),
+        ) {
+            Ok(tz) => tz,
+            Err(_) => {
+                if let Some(tz_name) = &tz_name {
+                    // jiff does not support this timezone. That also happens for obsolete timezones
+                    // that typically work on POSIX systems, like "PST8PDT". So let's emit a warning
+                    // to make the user aware of this possible discrepancy.
+                    static DEDUP: atomic::AtomicBool = atomic::AtomicBool::new(false);
+                    if !DEDUP.swap(true, atomic::Ordering::Relaxed) {
+                        ecx.emit_diagnostic(NonHaltingDiagnostic::UnknownTimezone {
+                            timezone: tz_name.to_string_lossy().into_owned(),
+                        });
+                    }
+
+                    TimeZone::unknown()
+                } else {
+                    throw_unsup_format!("unable to determine default system timezone")
+                }
+            }
         };
-        let offset_info = dt.local_time_type();
+
+        // Put the two together. Looks like we have to do this twice to get all the information.
+        let dt = timestamp.to_zoned_datetime(tz.clone());
+        let offset_info = tz.to_offset_info(timestamp);
 
         ecx.write_int_fields_named(
             &[
                 ("tm_sec", dt.second().into()),
                 ("tm_min", dt.minute().into()),
                 ("tm_hour", dt.hour().into()),
-                ("tm_mday", dt.month_day().into()),
+                ("tm_mday", dt.day().into()),
                 ("tm_mon", dt.month().strict_sub(1).into()),
-                ("tm_year", tm_year.into()),
-                ("tm_wday", dt.week_day().into()),
-                ("tm_yday", dt.year_day().into()),
-                ("tm_isdst", offset_info.is_dst().into()),
+                ("tm_year", dt.year().strict_sub(1900).into()),
+                ("tm_wday", dt.weekday().to_sunday_zero_offset().into()),
+                ("tm_yday", dt.day_of_year().strict_sub(1).into()),
+                ("tm_isdst", offset_info.dst().is_dst().into()),
             ],
             &result,
         )?;
@@ -201,11 +204,8 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // https://docs.oracle.com/cd/E88353_01/html/E37843/localtime-r-3c.html
         if !matches!(&ecx.tcx.sess.target.os, Os::Solaris | Os::Illumos) {
             // Get relevant information.
-            let offset_in_seconds = offset_info.ut_offset();
-            let timezone_name = match offset_info.time_zone_designation() {
-                "" => "UTC",
-                name => name,
-            };
+            let offset_in_seconds = offset_info.offset().seconds();
+            let timezone_name = offset_info.abbreviation();
 
             // Allocate the string with trailing null. This acts like a global variable:
             // it is deduplicated and the user is not expected to free it.
