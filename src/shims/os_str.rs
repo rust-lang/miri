@@ -72,8 +72,40 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         ptr: Pointer,
         size: u64,
     ) -> InterpResult<'tcx, (bool, u64)> {
+        self.write_os_str_to_c_str_helper(os_str, ptr, size, false /* truncate */)
+    }
+
+    /// Like `write_os_str_to_c_str`, but on failure as much as possible is written into
+    /// the buffer (always with a null terminator).
+    fn write_os_str_to_c_str_truncated(
+        &mut self,
+        os_str: &OsStr,
+        ptr: Pointer,
+        size: u64,
+    ) -> InterpResult<'tcx, (bool, u64)> {
+        self.write_os_str_to_c_str_helper(os_str, ptr, size, true /* truncate */)
+    }
+
+    /// Internal helper to share code between `write_os_str_to_c_str` and
+    /// `write_os_str_to_c_str_truncated`.
+    fn write_os_str_to_c_str_helper(
+        &mut self,
+        os_str: &OsStr,
+        ptr: Pointer,
+        size: u64,
+        truncate: bool,
+    ) -> InterpResult<'tcx, (bool, u64)> {
         let bytes = os_str.as_encoded_bytes();
-        self.eval_context_mut().write_c_str(bytes, ptr, size)
+        let (written, size_needed) = self.eval_context_mut().write_c_str(bytes, ptr, size)?;
+
+        if truncate && !written && size > 0 {
+            // Write the truncated part that fits.
+            let truncated_data = &bytes[..size.saturating_sub(1).try_into().unwrap()];
+            let (written, written_len) =
+                self.eval_context_mut().write_c_str(truncated_data, ptr, size)?;
+            assert!(written && written_len == size);
+        }
+        interp_ok((written, size_needed))
     }
 
     /// Internal helper to share code between `write_os_str_to_wide_str` and
@@ -204,6 +236,19 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let os_str =
             ecx.convert_path(Cow::Borrowed(path.as_os_str()), PathConversion::HostToTarget);
         ecx.write_os_str_to_c_str(&os_str, ptr, size)
+    }
+
+    /// Like `write_path_to_c_str`, but on failure truncates to match `size`.
+    fn write_path_to_c_str_truncated(
+        &mut self,
+        path: &Path,
+        ptr: Pointer,
+        size: u64,
+    ) -> InterpResult<'tcx, (bool, u64)> {
+        let this = self.eval_context_mut();
+        let os_str =
+            this.convert_path(Cow::Borrowed(path.as_os_str()), PathConversion::HostToTarget);
+        this.write_os_str_to_c_str_truncated(&os_str, ptr, size)
     }
 
     /// Write a Path to the machine memory (as a null-terminated sequence of `u16`s),
