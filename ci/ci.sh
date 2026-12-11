@@ -171,6 +171,7 @@ case $HOST_TARGET in
     TEST_TIER=1 run_tests
     TEST_TIER=2 TEST_TARGET=loongarch64-unknown-linux-gnu run_tests
     TEST_TIER=2 TEST_TARGET=riscv64a23-unknown-linux-gnu run_tests
+    TEST_TIER=2 TEST_TARGET=armv7-linux-androideabi run_tests
     TEST_TIER=2 TEST_TARGET=armv7-unknown-linux-gnueabihf run_tests
     TEST_TIER=2 TEST_TARGET=i686-unknown-freebsd run_tests # 32bit on 64bit
     TEST_TIER=2 TEST_TARGET=mips-unknown-linux-gnu run_tests # a 32bit big-endian target, and also a target without 64bit atomics
