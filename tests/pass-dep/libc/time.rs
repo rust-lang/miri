@@ -38,7 +38,10 @@ fn main() {
     #[cfg(target_pointer_width = "32")]
     test_localtime_r_future_32b();
     #[cfg(target_pointer_width = "64")]
-    test_localtime_r_future_64b();
+    {
+        test_localtime_r_future_64b();
+        test_localtime_r_range();
+    }
 
     test_nanosleep();
     #[cfg(any(
@@ -360,6 +363,17 @@ fn test_localtime_r_future_64b() {
         zone: "GMT",
     };
     expected.assert_eq(&tm);
+}
+
+/// Check timestamps that overflow tm_year.
+#[cfg(target_pointer_width = "64")]
+fn test_localtime_r_range() {
+    set_tz("UTC0");
+    let mut tm = mem::MaybeUninit::<libc::tm>::uninit();
+    for timestamp in [libc::time_t::MIN, libc::time_t::MAX] {
+        assert!(unsafe { libc::localtime_r(&timestamp, tm.as_mut_ptr()) }.is_null());
+        assert_eq!(libc_utils::errno(), libc::EOVERFLOW);
+    }
 }
 
 /// Future date test (testing large values for 32b target).
