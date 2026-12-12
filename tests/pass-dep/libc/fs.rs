@@ -1614,9 +1614,9 @@ fn test_copy_file_range() {
         errno_result(libc::syscall(
             libc::SYS_copy_file_range,
             fd_in,
-            ptr::null_mut::<libc::off_t>(),
+            ptr::null_mut::<libc::loff_t>(),
             fd_out,
-            ptr::null_mut::<libc::off_t>(),
+            ptr::null_mut::<libc::loff_t>(),
             len,
             0,
         ))
@@ -1720,9 +1720,10 @@ fn test_fstat() {
     errno_check(unsafe { libc::fstat(fd, stat.as_mut_ptr()) });
     let stat = unsafe { stat.assume_init_ref() };
 
-    assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFREG);
+    let mode = stat.st_mode as libc::mode_t;
+    assert_eq!(mode & libc::S_IFMT, libc::S_IFREG);
     assert_eq!(
-        stat.st_mode & libc::S_IRWXU,
+        mode & libc::S_IRWXU,
         libc::S_IWUSR | libc::S_IRUSR,
         "owner should be able to read & write"
     );
@@ -1735,8 +1736,9 @@ fn test_fstat() {
         errno_check(unsafe { libc::fstat64(fd, stat.as_mut_ptr()) });
         let stat = unsafe { stat.assume_init_ref() };
 
-        assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFREG);
-        assert_ne!(stat.st_mode & libc::S_IRUSR, 0, "owner should be able to read");
+        let mode = stat.st_mode as libc::mode_t;
+        assert_eq!(mode & libc::S_IFMT, libc::S_IFREG);
+        assert_ne!(mode & libc::S_IRUSR, 0, "owner should be able to read");
         assert_eq!(stat.st_size, 5);
     }
 
@@ -1754,13 +1756,14 @@ fn test_fstat() {
         errno_check(libc::fstat(fds[0], stat.as_mut_ptr()));
         let stat = stat.assume_init_ref();
 
-        assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFIFO);
+        let mode = stat.st_mode as libc::mode_t;
+        assert_eq!(mode & libc::S_IFMT, libc::S_IFIFO);
         if cfg!(target_os = "freebsd") {
             // FIXME: Seems like FreeBSD does not set permissions for non-file-backed FDs.
             // Miri currently gets this wrong.
-            // assert_eq!(stat.st_mode & !libc::S_IFMT, 0, "no permission should be set");
+            // assert_eq!(mode & !libc::S_IFMT, 0, "no permission should be set");
         } else {
-            assert_ne!(stat.st_mode & libc::S_IRUSR, 0, "owner should be able to read");
+            assert_ne!(mode & libc::S_IRUSR, 0, "owner should be able to read");
         }
         assert_eq!(stat.st_size, 0);
 
@@ -1775,7 +1778,8 @@ fn test_fstat() {
         let stat = unsafe { stat.assume_init_ref() };
 
         // This is IFCHR when running on the terminal and IFIFO when running in ui_test.
-        assert!(matches!(stat.st_mode & libc::S_IFMT, libc::S_IFCHR | libc::S_IFIFO));
+        let mode = stat.st_mode as libc::mode_t;
+        assert!(matches!(mode & libc::S_IFMT, libc::S_IFCHR | libc::S_IFIFO));
     }
 }
 
@@ -1790,8 +1794,9 @@ fn test_fstatat() {
     assert!(absfilename.is_absolute());
 
     let checkstat = |stat: &libc::stat| {
-        assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFREG);
-        assert_ne!(stat.st_mode & libc::S_IRUSR, 0, "owner should be able to read");
+        let mode = stat.st_mode as libc::mode_t;
+        assert_eq!(mode & libc::S_IFMT, libc::S_IFREG);
+        assert_ne!(mode & libc::S_IRUSR, 0, "owner should be able to read");
         assert_eq!(stat.st_size, 5);
         check_stat_fields(stat);
     };
@@ -1856,8 +1861,9 @@ fn test_fstatat() {
             libc::fstatat(dirfd, c"link".as_ptr(), stat.as_mut_ptr(), libc::AT_SYMLINK_NOFOLLOW)
         });
         let stat = unsafe { stat.assume_init_ref() };
-        assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFLNK); // not S_IFREG!
-        assert_ne!(stat.st_mode & libc::S_IRUSR, 0, "owner should be able to read");
+        let mode = stat.st_mode as libc::mode_t;
+        assert_eq!(mode & libc::S_IFMT, libc::S_IFLNK); // not S_IFREG!
+        assert_ne!(mode & libc::S_IRUSR, 0, "owner should be able to read");
         check_stat_fields(stat);
     }
 
@@ -1882,8 +1888,9 @@ fn test_stat() {
     errno_check(unsafe { libc::stat(cpath.as_ptr(), stat.as_mut_ptr()) });
     let stat = unsafe { stat.assume_init_ref() };
 
-    assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFREG);
-    assert_ne!(stat.st_mode & libc::S_IRUSR, 0, "owner should be able to read");
+    let mode = stat.st_mode as libc::mode_t;
+    assert_eq!(mode & libc::S_IFMT, libc::S_IFREG);
+    assert_ne!(mode & libc::S_IRUSR, 0, "owner should be able to read");
     assert_eq!(stat.st_size, 5);
 
     // Check that all fields are initialized.
@@ -1907,8 +1914,9 @@ fn test_lstat() {
     errno_check(unsafe { libc::lstat(cpath.as_ptr(), stat.as_mut_ptr()) });
     let stat = unsafe { stat.assume_init_ref() };
 
-    assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFLNK);
-    assert_ne!(stat.st_mode & libc::S_IRUSR, 0, "owner should be able to read");
+    let mode = stat.st_mode as libc::mode_t;
+    assert_eq!(mode & libc::S_IFMT, libc::S_IFLNK);
+    assert_ne!(mode & libc::S_IRUSR, 0, "owner should be able to read");
 
     // Check that all fields are initialized.
     check_stat_fields(stat);
@@ -2421,8 +2429,9 @@ fn test_dirfd() {
     errno_check(unsafe { libc::fstat(dirfd, stat.as_mut_ptr()) });
     let stat = unsafe { stat.assume_init_ref() };
 
-    assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFDIR);
-    assert_ne!(stat.st_mode & libc::S_IRUSR, 0, "owner should be able to read");
+    let mode = stat.st_mode as libc::mode_t;
+    assert_eq!(mode & libc::S_IFMT, libc::S_IFDIR);
+    assert_ne!(mode & libc::S_IRUSR, 0, "owner should be able to read");
 
     // Check that all fields are initialized.
     check_stat_fields(stat);
@@ -2435,8 +2444,9 @@ fn test_dirfd() {
     assert_eq!(err.raw_os_error().unwrap(), libc::ENOENT);
     errno_check(unsafe { libc::fstatat(dirfd, c".".as_ptr(), stat.as_mut_ptr(), 0) });
     let stat = unsafe { stat.assume_init_ref() };
-    assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFDIR);
-    assert_ne!(stat.st_mode & libc::S_IRUSR, 0, "owner should be able to read");
+    let mode = stat.st_mode as libc::mode_t;
+    assert_eq!(mode & libc::S_IFMT, libc::S_IFDIR);
+    assert_ne!(mode & libc::S_IRUSR, 0, "owner should be able to read");
     check_stat_fields(stat);
 
     // Close the stream.

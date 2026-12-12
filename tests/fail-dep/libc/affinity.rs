@@ -1,5 +1,6 @@
 //@only-target: linux # these are Linux-specific APIs
 //@compile-flags: -Zmiri-disable-isolation -Zmiri-num-cpus=4
+//@normalize-stderr-test: "access (5|129) bytes, but got ALLOC which is only (4|128) bytes" -> "access SIZE+1 bytes, but got ALLOC which is only SIZE bytes"
 
 fn main() {
     use std::mem::size_of;

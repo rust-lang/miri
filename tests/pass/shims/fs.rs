@@ -394,8 +394,8 @@ fn test_file_set_times() {
     assert_eq!(metadata.accessed().unwrap(), accessed);
     assert_eq!(metadata.modified().unwrap(), newer_modified);
 
-    // 32-bit FreeBSD cannot represent timestamps beyond 2038.
-    if !cfg!(all(target_os = "freebsd", target_pointer_width = "32")) {
+    // 32-bit FreeBSD and Android cannot set file timestamps beyond 2038.
+    if !cfg!(all(any(target_os = "freebsd", target_os = "android"), target_pointer_width = "32")) {
         // On 32-bit glibc, std needs the weak `__futimens64` symbol for dates past 2038.
         let future_modified = SystemTime::UNIX_EPOCH + Duration::from_secs(3_000_000_000);
         file.set_times(FileTimes::new().set_modified(future_modified)).unwrap();

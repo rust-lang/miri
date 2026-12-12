@@ -1,5 +1,6 @@
 //@ignore-target: windows # No libc socket on Windows
 //@compile-flags: -Zmiri-disable-isolation
+//@normalize-stderr-test: "(2147483647|4294967295) bytes" -> "MAX bytes"
 
 fn main() {
     let sockfd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) };

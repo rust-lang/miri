@@ -25,7 +25,7 @@ fn main() {
 fn getmod(path: &CStr) -> libc::mode_t {
     let mut stat = MaybeUninit::<libc::stat>::uninit();
     unsafe { errno_check(libc::stat(path.as_ptr(), stat.as_mut_ptr())) };
-    unsafe { stat.assume_init_ref().st_mode }
+    unsafe { stat.assume_init_ref().st_mode as libc::mode_t }
 }
 
 fn test_chmod() {
