@@ -9,6 +9,8 @@ use rustc_target::spec::Os;
 
 use crate::helpers::Flags;
 use crate::shims::files::{DirHandle, FileHandle, open_file_or_dir};
+#[cfg(unix)]
+use crate::shims::os_str::bytes_to_os_str;
 use crate::shims::windows::handle::{EvalContextExt as _, Handle};
 use crate::*;
 
