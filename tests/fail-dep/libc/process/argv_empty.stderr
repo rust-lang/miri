@@ -1,0 +1,24 @@
+error: unsupported operation: posix_spawn: empty argv is not supported
+  --> tests/fail-dep/libc/process/argv_empty.rs:LL:CC
+   |
+LL |           let ret = libc::posix_spawnp(
+   |  ___________________^
+LL | |
+LL | |             /* pid */ ptr::null_mut(),
+LL | |             /* path */ path.as_ptr(),
+...  |
+LL | |             /* envp */ ptr::null(),
+LL | |         );
+   | |_________^ unsupported operation occurred here
+   |
+   = help: this is likely not a bug in the program; it indicates that the program performed an operation that Miri does not support
+   = note: stack backtrace:
+           0: test_argv_empty
+               at tests/fail-dep/libc/process/argv_empty.rs:LL:CC
+           1: main
+               at tests/fail-dep/libc/process/argv_empty.rs:LL:CC
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error
+
