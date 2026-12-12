@@ -91,7 +91,7 @@ pub fn syscall<'tcx>(
         }
         num if num == sys_copy_file_range => {
             let ([fd_in, off_in, fd_out, off_out, len, flags], _) = &ecx.check_varargs(
-                shim_varargs![i32, *libc::off_t, i32, *libc::off_t, libc::size_t, u32, ...],
+                shim_varargs![i32, *libc::loff_t, i32, *libc::loff_t, libc::size_t, u32, ...],
                 varargs,
                 "syscall(SYS_copy_file_range, ...)",
             )?;

@@ -84,7 +84,7 @@ fn get_small_cpu_mask() {
     // should be 4 on 32-bit systems and 8 otherwise for systems that implement sched_getaffinity
     let step = size_of::<std::ffi::c_ulong>();
 
-    for i in (0..=2).map(|x| x * step) {
+    for i in (0..=size_of::<cpu_set_t>().min(2 * step)).step_by(step) {
         if i == 0 {
             // 0 always fails
             errno_check_err!(unsafe { sched_getaffinity(PID, i, &mut cpuset) }, libc::EINVAL);
@@ -111,7 +111,7 @@ fn set_small_cpu_mask() {
     let cpu_zero_included_length =
         if cfg!(target_endian = "little") { 1 } else { core::mem::size_of::<std::ffi::c_ulong>() };
 
-    for i in cpu_zero_included_length..24 {
+    for i in cpu_zero_included_length..=size_of::<cpu_set_t>().min(23) {
         errno_check(unsafe { sched_setaffinity(PID, i, &cpuset) });
     }
 }
@@ -134,7 +134,7 @@ fn set_custom_cpu_mask() {
     unsafe { libc::CPU_SET(0, &mut cpuset) };
 
     // giving a smaller mask is fine
-    errno_check(unsafe { sched_setaffinity(PID, 8, &cpuset) });
+    errno_check(unsafe { sched_setaffinity(PID, size_of::<std::ffi::c_ulong>(), &cpuset) });
 
     // and actually disables other threads
     errno_check(unsafe { sched_getaffinity(PID, size_of::<cpu_set_t>(), &mut cpuset) });

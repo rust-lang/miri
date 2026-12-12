@@ -51,12 +51,9 @@ fn test_fstat_socketpair() {
     for fd in fds.iter() {
         let mut buf = MaybeUninit::uninit();
         let stat = do_fstat(*fd, &mut buf);
-        assert_eq!(
-            stat.st_mode & libc::S_IFMT,
-            libc::S_IFSOCK,
-            "socketpair should have S_IFSOCK mode"
-        );
-        assert_ne!(stat.st_mode & !libc::S_IFMT, 0, "socketpair should have permissions");
+        let mode = stat.st_mode as libc::mode_t;
+        assert_eq!(mode & libc::S_IFMT, libc::S_IFSOCK, "socketpair should have S_IFSOCK mode");
+        assert_ne!(mode & !libc::S_IFMT, 0, "socketpair should have permissions");
         assert_eq!(stat.st_size, 0, "socketpair should have size 0");
         assert_stat_fields_are_accessible(stat);
     }
@@ -73,10 +70,11 @@ fn test_fstat_pipe() {
     for fd in fds.iter() {
         let mut buf = MaybeUninit::uninit();
         let stat = do_fstat(*fd, &mut buf);
-        assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFIFO, "pipe should have S_IFIFO mode");
+        let mode = stat.st_mode as libc::mode_t;
+        assert_eq!(mode & libc::S_IFMT, libc::S_IFIFO, "pipe should have S_IFIFO mode");
         if cfg!(miri) || !cfg!(target_os = "freebsd") {
             // It has no permissions on FreeBSD, apparently.
-            assert_ne!(stat.st_mode & !libc::S_IFMT, 0, "pipe should have permissions");
+            assert_ne!(mode & !libc::S_IFMT, 0, "pipe should have permissions");
         }
         assert_eq!(stat.st_size, 0, "pipe should have size 0");
         assert_stat_fields_are_accessible(stat);
