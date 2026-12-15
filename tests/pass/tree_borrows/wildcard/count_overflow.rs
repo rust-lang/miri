@@ -7,7 +7,10 @@ fn main() {
     let mut addr = 0;
     // We create `u16::MAX+1` exposed children of `x` which would overflow the local counts to 0.
     for _ in 0..ITERATIONS {
-        addr = (x.get_mut() as *mut u8).expose_provenance();
+        // `x.get_mut()` creates a lot of (6) intermediate nodes in the tree.
+        // With this we only create a single node for each exposed reference
+        let x_ref = unsafe { &mut *(&raw mut x as *mut u8) };
+        addr = (x_ref as *mut u8).expose_provenance();
     }
     // Writing through a wildcard reference should be valid, as there are exposed children for `x`.
     let p = std::ptr::with_exposed_provenance_mut::<u8>(addr);
