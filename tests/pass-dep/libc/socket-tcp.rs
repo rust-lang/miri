@@ -644,6 +644,20 @@ fn test_writev() {
     let mut write_buffer = TEST_BYTES.to_owned();
     let (buffer1, buffer2) = write_buffer.split_at_mut(3);
 
+    // A vectored write where the `iov` array is a nullptr and the `iovcnt` is zero
+    // should be a NOP and write zero bytes.
+    let num = unsafe {
+        errno_result(libc::writev(client_sockfd, ptr::null(), 0 as libc::c_int)).unwrap()
+    };
+    assert_eq!(num, 0);
+
+    // A vectored write where the `iov` array is a nullptr but the `iovcnt` is non-zero
+    // should fail with EFAULT.
+    let err = unsafe {
+        errno_result(libc::writev(client_sockfd, ptr::null(), 10 as libc::c_int)).unwrap_err()
+    };
+    assert_eq!(err.raw_os_error(), Some(libc::EFAULT));
+
     let iov = [
         libc::iovec { iov_base: ptr::null_mut::<libc::c_void>(), iov_len: 0 as libc::size_t },
         libc::iovec {
