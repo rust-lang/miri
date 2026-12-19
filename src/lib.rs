@@ -8,6 +8,7 @@
     ),
     feature(abort_unwind)
 )]
+#![cfg_attr(unix, feature(unix_process_user_group_ids))]
 #![cfg_attr(windows, feature(windows_by_handle))]
 #![cfg_attr(unix, feature(unix_mkfifo))]
 #![cfg_attr(not(bootstrap), feature(open_options_nofollow))]
