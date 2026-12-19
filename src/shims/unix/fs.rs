@@ -665,6 +665,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let mut readable = false;
         #[cfg(bootstrap)]
         let mut nofollow = false;
+        let mut cloexec = false;
         let want_directory;
         let append;
 
@@ -757,8 +758,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             options.write(true);
         }
         if flags.take(ecx.eval_libc_i32("O_CLOEXEC")) {
-            // We do not need to do anything for this flag because `std` already sets it.
-            // (Technically we do not support *not* setting this flag, but we ignore that.)
+            cloexec = true;
         }
         if flags.take(ecx.eval_libc_i32("O_NOFOLLOW")) {
             cfg_select! {
@@ -818,7 +818,9 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                     return ecx.set_errno_and_return_neg1_i32(LibcError("EISDIR"));
                 }
 
-                let Some(fd) = ecx.machine.fds.insert_new(DirHandle { dir }) else {
+                let fd = ecx.machine.fds.new_ref(DirHandle { dir });
+                fd.set_cloexec(cloexec);
+                let Some(fd) = ecx.machine.fds.insert(fd) else {
                     return ecx.set_errno_and_return_neg1_i32(LibcError("EMFILE"));
                 };
                 interp_ok(Scalar::from_i32(fd))
@@ -837,13 +839,15 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                     panic!("we should not get a symlink here");
                 }
 
-                let Some(fd) = ecx.machine.fds.insert_new(FileHandle {
+                let fd = ecx.machine.fds.new_ref(FileHandle {
                     file,
                     file_type,
                     writable,
                     readable,
                     append,
-                }) else {
+                });
+                fd.set_cloexec(cloexec);
+                let Some(fd) = ecx.machine.fds.insert(fd) else {
                     return ecx.set_errno_and_return_neg1_i32(LibcError("EMFILE"));
                 };
                 interp_ok(Scalar::from_i32(fd))

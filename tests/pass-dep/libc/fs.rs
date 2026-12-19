@@ -96,8 +96,7 @@ fn main() {
     test_utimensat();
     test_isatty();
     test_getfl();
-    #[cfg(target_os = "macos")]
-    test_ioctl();
+    test_cloexec();
     #[cfg(target_os = "linux")]
     test_statx();
     #[cfg(target_os = "linux")]
@@ -914,12 +913,16 @@ fn test_dup() {
 
 fn test_fcntl_getfd() {
     // This should succeed for FDs that exist and fail for those that do not.
-    // Miri always reports CLOEXEC.
-    std::assert_matches!(
-        errno_result(unsafe { libc::fcntl(0, libc::F_GETFD) }).unwrap(),
-        0 | libc::FD_CLOEXEC,
-    );
+    assert_eq!(errno_result(unsafe { libc::fcntl(0, libc::F_GETFD) }).unwrap(), 0);
     errno_check_err!(unsafe { libc::fcntl(1337, libc::F_GETFD) }, libc::EBADF);
+
+    // It should also reflect whether CLOEXEC was set.
+    let path = utils::prepare_with_content("miri-test-getfd.txt", &[]);
+    let cpath = utils::into_c_string(&path);
+    for (open_flag, fd_flag) in [(0, 0), (libc::O_CLOEXEC, libc::FD_CLOEXEC)] {
+        let fd = errno_result(unsafe { libc::open(cpath.as_ptr(), open_flag) }).unwrap();
+        assert_eq!(errno_result(unsafe { libc::fcntl(fd, libc::F_GETFD) }).unwrap(), fd_flag);
+    }
 }
 
 fn test_canonicalize_too_long() {
@@ -2290,8 +2293,7 @@ fn test_read_and_uninit() {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn test_ioctl() {
+fn test_cloexec() {
     let path = utils::prepare_with_content("miri_test_libc_ioctl.txt", &[]);
     let name = utils::into_c_string(path);
 
@@ -2301,7 +2303,19 @@ fn test_ioctl() {
         assert_eq!(err.raw_os_error().unwrap(), libc::EBADF);
 
         let fd = errno_result(libc::open(name.as_ptr(), libc::O_RDONLY)).unwrap();
-        errno_check(libc::ioctl(fd, libc::FIOCLEX));
+        assert_eq!(errno_result(libc::fcntl(fd, libc::F_GETFD)).unwrap(), 0);
+        // Toggle flag via SETFD.
+        errno_check(libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC));
+        assert_eq!(errno_result(libc::fcntl(fd, libc::F_GETFD)).unwrap(), libc::FD_CLOEXEC);
+        errno_check(libc::fcntl(fd, libc::F_SETFD, 0));
+        assert_eq!(errno_result(libc::fcntl(fd, libc::F_GETFD)).unwrap(), 0);
+        // Toogle flag via ioctl. Not supported on Solarish.
+        if !cfg!(any(target_os = "illumos", target_os = "solaris")) {
+            errno_check(libc::ioctl(fd, libc::FIOCLEX));
+            assert_eq!(errno_result(libc::fcntl(fd, libc::F_GETFD)).unwrap(), libc::FD_CLOEXEC);
+            errno_check(libc::ioctl(fd, libc::FIONCLEX));
+            assert_eq!(errno_result(libc::fcntl(fd, libc::F_GETFD)).unwrap(), 0);
+        }
     }
 }
 

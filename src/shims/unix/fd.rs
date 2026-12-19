@@ -9,6 +9,7 @@ use rustc_abi::{Align, Size};
 use rustc_ast::Mutability;
 use rustc_target::spec::Os;
 
+use crate::helpers::Flags;
 use crate::shims::files::{BIG_ACCESS, DynFileDescriptionRef, FdNum, FileDescription};
 use crate::shims::sig::Varargs;
 use crate::shims::unix::socket::UnixSocketFileDescription;
@@ -212,7 +213,16 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let fionbio = ecx.eval_libc("FIONBIO");
 
         if op == fioclex || op == fionclex {
-            // Since we don't support `exec`, those are NOPs.
+            // This seems to exist on most systes, but e.g. on Solarish the kernel does not support
+            // it despite the constants existing.
+            if !matches!(ecx.tcx.sess.target.os, Os::Linux | Os::Android | Os::MacOs | Os::FreeBsd)
+            {
+                throw_unsup_format!(
+                    "ioctl: FIOCLEX/FIONCLEX is unsupported on target {}",
+                    ecx.tcx.sess.target.os
+                );
+            }
+            fd.set_cloexec(op == fioclex);
             interp_ok(Scalar::from_i32(0))
         } else if op == fionbio {
             // On these OSes, the Rust standard library uses the ioctl for changing the blocking mode
@@ -225,8 +235,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 // Since there might be more targets which do weird things with this option, we use
                 // an allowlist instead of just denying solarish targets.
                 throw_unsup_format!(
-                    "ioctl: setting FIONBIO is unsupported on {} on target {}",
-                    fd.name(),
+                    "ioctl: FIONBIO is unsupported on target {}",
                     ecx.tcx.sess.target.os
                 );
             }
@@ -273,6 +282,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let cmd = ecx.read_scalar(cmd)?.to_i32()?;
 
         let f_getfd = ecx.eval_libc_i32("F_GETFD");
+        let f_setfd = ecx.eval_libc_i32("F_SETFD");
         let f_dupfd = ecx.eval_libc_i32("F_DUPFD");
         let f_dupfd_cloexec = ecx.eval_libc_i32("F_DUPFD_CLOEXEC");
         let f_getfl = ecx.eval_libc_i32("F_GETFL");
@@ -281,15 +291,25 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // We only support getting the flags for a descriptor.
         match cmd {
             cmd if cmd == f_getfd => {
-                // Currently this is the only flag that `F_GETFD` returns. It is OK to just return the
-                // `FD_CLOEXEC` value without checking if the flag is set for the file because `std`
-                // always sets this flag when opening a file. However we still need to check that the
-                // file itself is open.
-                if !ecx.machine.fds.is_fd_num(fd_num) {
-                    ecx.set_errno_and_return_neg1(LibcError("EBADF"), dest)
-                } else {
-                    ecx.write_scalar(ecx.eval_libc("FD_CLOEXEC"), dest)
-                }
+                let Some(fd) = ecx.machine.fds.get(fd_num) else {
+                    return ecx.set_errno_and_return_neg1(LibcError("EBADF"), dest);
+                };
+                let flag = if fd.cloexec() { ecx.eval_libc_i32("FD_CLOEXEC") } else { 0 };
+                ecx.write_int(flag, dest)
+            }
+            cmd if cmd == f_setfd => {
+                let Some(fd) = ecx.machine.fds.get(fd_num) else {
+                    return ecx.set_errno_and_return_neg1(LibcError("EBADF"), dest);
+                };
+                let ([flags], _) =
+                    ecx.check_varargs(shim_varargs![i32, ...], varargs, "fcntl(fd, F_SETFD, ...")?;
+                let flags = ecx.read_scalar(&flags)?.to_i32()?;
+
+                let mut flags = Flags(flags);
+                fd.set_cloexec(flags.take(ecx.eval_libc_i32("FD_CLOEXEC")));
+                flags.check_empty("F_SETFD")?;
+
+                ecx.write_int(0, dest)
             }
             cmd if cmd == f_dupfd || cmd == f_dupfd_cloexec => {
                 // Note that we always assume the FD_CLOEXEC flag is set for every open file, in part

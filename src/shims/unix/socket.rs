@@ -241,6 +241,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         }
 
         let mut is_non_block = false;
+        let mut is_cloexec = false;
 
         // Interpret the flags, which are stored in the type.
         let mut flags = Flags(type_);
@@ -250,12 +251,8 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         ) {
             // SOCK_NONBLOCK and SOCK_CLOEXEC only exist on Linux, Android, FreeBSD,
             // Solaris, and Illumos targets.
-            if flags.take(ecx.eval_libc_i32("SOCK_NONBLOCK")) {
-                is_non_block = true;
-            }
-            if flags.take(ecx.eval_libc_i32("SOCK_CLOEXEC")) {
-                // We don't support `exec` so we can ignore this.
-            }
+            is_non_block = flags.take(ecx.eval_libc_i32("SOCK_NONBLOCK"));
+            is_cloexec = flags.take(ecx.eval_libc_i32("SOCK_CLOEXEC"));
         }
         // The remaining bits are the type.
         let type_ = flags.into_inner();
@@ -299,6 +296,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             Ok(fd) => fd,
             Err(e) => return ecx.set_errno_and_return_neg1_i32(e),
         };
+        fd.set_cloexec(is_cloexec);
         let Some(fd_num) = ecx.machine.fds.insert(fd) else {
             return ecx.set_errno_and_return_neg1_i32(LibcError("EMFILE"));
         };
