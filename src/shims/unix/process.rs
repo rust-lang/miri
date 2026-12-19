@@ -28,9 +28,11 @@ where
     })
 }
 
-// FIXME: add support for attributes.
+// FIXME: add support for more attributes.
 /// Represents the `posix_spawnattr_t attrp` argument passed to `posix_spawn`.
-struct PosixSpawnAttr {}
+struct PosixSpawnAttr {
+    flags: i16,
+}
 
 impl MetaObj for PosixSpawnAttr {}
 
@@ -144,7 +146,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         if ecx.try_get_meta::<PosixSpawnAttr>(attr.ptr()).is_ok() {
             throw_ub_format!("`posix_spawnattr_t` has already been initialized");
         }
-        ecx.insert_meta(&attr, Box::new(PosixSpawnAttr {}))?;
+        ecx.insert_meta(&attr, Box::new(PosixSpawnAttr { flags: 0 }))?;
         ecx.write_int(0, dest)
     }
 
@@ -158,6 +160,28 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         ecx.remove_meta::<PosixSpawnAttr>(&attr)?.ok_or_else(|| {
             err_ub_format!("`posix_spawnattr_t` has not been initialized or has been tampered with")
         })?;
+        ecx.write_int(0, dest)
+    }
+
+    fn posix_spawnattr_setflags(
+        &mut self,
+        attr_op: &OpTy<'tcx>,
+        flags_op: &OpTy<'tcx>,
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
+        let ecx = self.eval_context_mut();
+        let flags = ecx.read_scalar(flags_op)?.to_i16()?;
+
+        // We only support the flags that a simple `std::process::Command::spawn` sets.
+        let supported_flags = ecx.eval_libc_int::<i32>("POSIX_SPAWN_SETSIGDEF");
+        if i32::from(flags) & !supported_flags != 0 {
+            throw_unsup_format!(
+                "posix_spawnattr_setflags: only `POSIX_SPAWN_SETSIGDEF` flag is supported."
+            );
+        }
+
+        let attr = spawnattr_get_data(ecx, attr_op)?;
+        attr.flags = flags;
         ecx.write_int(0, dest)
     }
 
@@ -179,12 +203,19 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let argv = ecx.read_pointer(argv)?;
         let envp = ecx.read_pointer(envp)?;
 
-        // FIXME: add support for both file_actions and attributes.
+        // FIXME: add support for file_actions and more attributes.
         if !ecx.ptr_is_null(ecx.read_pointer(file_actions)?)? {
             let PosixSpawnFileActions {} = file_actions_get_data(ecx, file_actions)?;
         }
         if !ecx.ptr_is_null(ecx.read_pointer(attrp)?)? {
-            let PosixSpawnAttr {} = spawnattr_get_data(ecx, attrp)?;
+            let &mut PosixSpawnAttr { flags } = spawnattr_get_data(ecx, attrp)?;
+
+            // Only flag `POSIX_SPAWN_SETSIGDEF` is required by a simple `std::process::Command::spawn`.
+            // Miri does not track signal actions, so we ignore that flag.
+            let sigdef = ecx.eval_libc_int::<i32>("POSIX_SPAWN_SETSIGDEF");
+            if (i32::from(flags) & !sigdef) != 0 {
+                throw_unsup_format!("posix_spawnp: unsupported spawn attribute flags")
+            }
         }
 
         // Read Strings: path, argv, envp
