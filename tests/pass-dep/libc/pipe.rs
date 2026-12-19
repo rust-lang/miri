@@ -190,8 +190,8 @@ fn test_pipe_setfl_getfl() {
     );
 }
 
-#[cfg(not(any(target_os = "solaris", target_os = "illumos")))]
 /// Test changing the blocking state of one end of a pipe using the `ioctl(fd, FIONBIO, ...)` syscall.
+#[cfg(not(any(target_os = "solaris", target_os = "illumos")))]
 fn test_pipe_ioctl_fionbio() {
     let mut fds = [-1, -1];
     errno_check(unsafe { libc::pipe(fds.as_mut_ptr()) });
@@ -202,8 +202,8 @@ fn test_pipe_ioctl_fionbio() {
         errno_check(libc::ioctl(fds[0], libc::FIONBIO, &mut value));
     }
 
-    let flags_read_end = unsafe { errno_result(libc::fcntl(fds[0], libc::F_GETFL, 0)).unwrap() };
-    let flags_write_end = unsafe { errno_result(libc::fcntl(fds[1], libc::F_GETFL, 0)).unwrap() };
+    let flags_read_end = unsafe { errno_result(libc::fcntl(fds[0], libc::F_GETFL)).unwrap() };
+    let flags_write_end = unsafe { errno_result(libc::fcntl(fds[1], libc::F_GETFL)).unwrap() };
     // Ensure that the read end is really non-blocking.
     assert_eq!(flags_read_end & libc::O_NONBLOCK, libc::O_NONBLOCK);
     // Ensure that the write end is still blocking.
@@ -215,7 +215,7 @@ fn test_pipe_ioctl_fionbio() {
         errno_check(libc::ioctl(fds[0], libc::FIONBIO, &mut value));
     }
 
-    let flags = unsafe { errno_result(libc::fcntl(fds[0], libc::F_GETFL, 0)).unwrap() };
+    let flags = unsafe { errno_result(libc::fcntl(fds[0], libc::F_GETFL)).unwrap() };
     // Ensure that the read end is really blocking.
     assert_eq!(flags & libc::O_NONBLOCK, 0);
 }
