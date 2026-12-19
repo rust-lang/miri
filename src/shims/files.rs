@@ -1,4 +1,5 @@
 use std::any::Any;
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, IsTerminal, Read, Seek, SeekFrom, Write};
 use std::marker::CoercePointee;
@@ -39,9 +40,11 @@ impl FdId {
     }
 }
 
+/// The standard parts of an FD, that all FDs have in common.
 #[derive(Debug, Clone)]
-struct FdIdWith<T: ?Sized> {
+struct CommonFd<T: ?Sized> {
     id: FdId,
+    cloexec: Cell<bool>,
     inner: T,
 }
 
@@ -50,7 +53,7 @@ struct FdIdWith<T: ?Sized> {
 #[repr(transparent)]
 #[derive(CoercePointee, Debug)]
 // Sadly `CoercePointee` does not let us keep the `FdId` *outside* the `Rc`.
-pub struct FileDescriptionRef<T: ?Sized>(Rc<FdIdWith<T>>);
+pub struct FileDescriptionRef<T: ?Sized>(Rc<CommonFd<T>>);
 
 impl<T: ?Sized> Clone for FileDescriptionRef<T> {
     fn clone(&self) -> Self {
@@ -69,6 +72,14 @@ impl<T: ?Sized> FileDescriptionRef<T> {
     pub fn id(&self) -> FdId {
         self.0.id
     }
+
+    pub fn cloexec(&self) -> bool {
+        self.0.cloexec.get()
+    }
+
+    pub fn set_cloexec(&self, cloexec: bool) {
+        self.0.cloexec.set(cloexec)
+    }
 }
 
 impl<T: ?Sized> PartialEq for FileDescriptionRef<T> {
@@ -81,7 +92,7 @@ impl<T: ?Sized> Eq for FileDescriptionRef<T> {}
 
 /// Holds a weak reference to the actual file description.
 #[derive(Debug)]
-pub struct WeakFileDescriptionRef<T: ?Sized>(Weak<FdIdWith<T>>);
+pub struct WeakFileDescriptionRef<T: ?Sized>(Weak<CommonFd<T>>);
 
 impl<T: ?Sized> Clone for WeakFileDescriptionRef<T> {
     fn clone(&self) -> Self {
@@ -131,7 +142,7 @@ pub type WeakDynFileDescriptionRef = WeakFileDescriptionRef<dyn FileDescription>
 
 impl FileDescriptionRef<dyn FileDescription> {
     pub fn downcast<T: FileDescription + 'static>(self) -> Option<FileDescriptionRef<T>> {
-        let inner = self.into_rc_any().downcast::<FdIdWith<T>>().ok()?;
+        let inner = self.into_rc_any().downcast::<CommonFd<T>>().ok()?;
         Some(FileDescriptionRef(inner))
     }
 }
@@ -655,8 +666,11 @@ impl FdTable {
     }
 
     pub fn new_ref<T: FileDescription>(&mut self, fd: T) -> FileDescriptionRef<T> {
-        let file_handle =
-            FileDescriptionRef(Rc::new(FdIdWith { id: self.next_file_description_id, inner: fd }));
+        let file_handle = FileDescriptionRef(Rc::new(CommonFd {
+            id: self.next_file_description_id,
+            cloexec: Cell::new(false),
+            inner: fd,
+        }));
         self.next_file_description_id = FdId(self.next_file_description_id.0.strict_add(1));
         file_handle
     }
@@ -711,10 +725,6 @@ impl FdTable {
 
     pub fn remove(&mut self, fd_num: FdNum) -> Option<DynFileDescriptionRef> {
         self.fds.remove(&fd_num)
-    }
-
-    pub fn is_fd_num(&self, fd_num: FdNum) -> bool {
-        self.fds.contains_key(&fd_num)
     }
 }
 
