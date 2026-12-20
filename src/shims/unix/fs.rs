@@ -2165,6 +2165,12 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let buf = ecx.read_pointer(buf_op)?;
         let bufsize = ecx.read_target_usize(bufsize_op)?;
 
+        // On Linux/Android, if `bufsize` is not positive, it sets errno to EINVAL
+        if matches!(ecx.tcx.sess.target.os, Os::Linux | Os::Android) && bufsize == 0 {
+            ecx.set_last_error(LibcError("EINVAL"))?;
+            return interp_ok(-1);
+        }
+
         // Reject if isolation is enabled.
         if let IsolatedOp::Reject(reject_with) = ecx.machine.isolated_op {
             ecx.reject_in_isolation("`readlink`", reject_with)?;

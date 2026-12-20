@@ -2991,6 +2991,16 @@ fn test_readlink() {
     })
     .unwrap_err();
     assert_eq!(err.raw_os_error().unwrap(), libc::ENOENT);
+
+    // On Linux/Android, if the buffer size is not positive, it sets errno to EINVAL
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let err = errno_result(unsafe {
+            libc::readlink(symlink_c_ptr, small_buf.as_mut_ptr().cast(), 0)
+        })
+        .unwrap_err();
+        assert_eq!(err.raw_os_error().unwrap(), libc::EINVAL);
+    }
 }
 
 fn test_linkat() {
