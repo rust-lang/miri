@@ -81,6 +81,14 @@ fn test_read_write() {
     // Write u64::MAX should fail.
     let err = eventfd::write_val(fd, u64::MAX).unwrap_err();
     assert_eq!(err.raw_os_error(), Some(libc::EINVAL));
+
+    // `read`/`write` with 0 length should fail with EINVAL.
+    // The Miri `read`/`write` code includes a separate path for cases where the length is 0;
+    // eventfd should not enter this path.
+    let err = errno_result(unsafe { libc::read(fd, buf.as_mut_ptr().cast(), 0) }).unwrap_err();
+    assert_eq!(err.raw_os_error(), Some(libc::EINVAL));
+    let err = errno_result(unsafe { libc::write(fd, buf.as_ptr().cast(), 0) }).unwrap_err();
+    assert_eq!(err.raw_os_error(), Some(libc::EINVAL));
 }
 
 fn test_race() {
