@@ -44,11 +44,13 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         sig: extern "C" fn(i32) -> i32,
         available_on: |tcx| matches!(tcx.sess.target.os, Os::Linux | Os::Android | Os::Illumos),
     }
-    /// This function returns a file descriptor referring to the new `Epoll` instance. This file
-    /// descriptor is used for all subsequent calls to the epoll interface. If the `flags` argument
-    /// is 0, then this function is the same as `epoll_create()`.
+    /// Create a new `Epoll` instance and return a file descriptor referring to it.
     ///
-    /// <https://linux.die.net/man/2/epoll_create1>
+    /// If `flags` is 0, this is equivalent to `epoll_create(1)`.
+    /// If `EPOLL_CLOEXEC` is specified, set the close-on-exec (`FD_CLOEXEC`)
+    /// flag on the new file descriptor.
+    ///
+    /// <https://man7.org/linux/man-pages/man2/epoll_create.2.html>
     fn epoll_create1(
         &mut self,
         [flags]: [&OpTy<'tcx>; 1],
@@ -74,19 +76,17 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         sig: extern "C" fn(i32, i32, i32, *libc::epoll_event) -> i32,
         available_on: |tcx| matches!(tcx.sess.target.os, Os::Linux | Os::Android | Os::Illumos),
     }
-    /// This function performs control operations on the `Epoll` instance referred to by the file
-    /// descriptor `epfd`. It requests that the operation `op` be performed for the target file
-    /// descriptor, `fd`.
+    /// Modify the interest list of the `Epoll` instance referred to by `epfd`.
     ///
-    /// Valid values for the op argument are:
-    /// `EPOLL_CTL_ADD` - Register the target file descriptor `fd` on the `Epoll` instance referred
-    /// to by the file descriptor `epfd` and associate the event `event` with the internal file
-    /// linked to `fd`.
-    /// `EPOLL_CTL_MOD` - Change the event `event` associated with the target file descriptor `fd`.
-    /// `EPOLL_CTL_DEL` - Deregister the target file descriptor `fd` from the `Epoll` instance
-    /// referred to by `epfd`. The `event` is ignored and can be null.
+    /// Valid values for `op` are:
+    /// - `EPOLL_CTL_ADD`: Add an entry containing `fd`, a reference to its open file
+    ///   description, and the settings specified in `event`.
+    /// - `EPOLL_CTL_MOD`: Update the settings of the existing entry for `fd`
+    ///   with those specified in `event`.
+    /// - `EPOLL_CTL_DEL`: Remove the entry for `fd`. The `event` argument
+    ///   is ignored and can be null.
     ///
-    /// <https://linux.die.net/man/2/epoll_ctl>
+    /// <https://man7.org/linux/man-pages/man2/epoll_ctl.2.html>
     fn epoll_ctl(
         &mut self,
         [epfd, op, fd, event]: [&OpTy<'tcx>; 4],
@@ -103,11 +103,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let epoll_ctl_mod = ecx.eval_libc_i32("EPOLL_CTL_MOD");
         let epoll_ctl_del = ecx.eval_libc_i32("EPOLL_CTL_DEL");
 
-        // Throw EFAULT if epfd and fd have the same value.
-        if epfd_value == fd {
-            return ecx.set_errno_and_return_neg1(LibcError("EFAULT"), dest);
-        }
-
         // Check if epfd is a valid epoll file descriptor.
         let Some(epfd) = ecx.machine.fds.get(epfd_value) else {
             return ecx.set_errno_and_return_neg1(LibcError("EBADF"), dest);
@@ -120,6 +115,11 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             return ecx.set_errno_and_return_neg1(LibcError("EBADF"), dest);
         };
         let id = fd_ref.id();
+        // An epoll instance cannot monitor itself, even through a duplicated descriptor.
+        if epfd.id() == id {
+            return ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest);
+        }
+
         let interest_key = (id, fd);
 
         if op == epoll_ctl_add || op == epoll_ctl_mod {

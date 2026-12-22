@@ -33,7 +33,7 @@ fn main() {
     test_socketpair_epollerr();
     test_epoll_lost_events();
     test_ready_list_fetching_logic();
-    test_epoll_ctl_epfd_equal_fd();
+    test_epoll_ctl_self_registration();
     test_epoll_ctl_notification();
     test_epoll_mixed_modes();
     test_epoll_registered_mode_switch();
@@ -557,17 +557,23 @@ fn test_ready_list_fetching_logic() {
     check_epoll_wait_noblock(epfd, &[Ev { events: EPOLLOUT, data: fd1 }]);
 }
 
-// In epoll_ctl, if the value of epfd equals to fd, EFAULT should be returned.
-// (The docs say loops cause EINVAL, but experiments show it is EFAULT.)
-fn test_epoll_ctl_epfd_equal_fd() {
+fn test_epoll_ctl_self_registration() {
     // Create an epoll instance.
     let epfd = errno_result(unsafe { libc::epoll_create1(0) }).unwrap();
+    let duplicate = errno_result(unsafe { libc::dup(epfd) }).unwrap();
 
-    let array_ptr = std::ptr::without_provenance_mut::<libc::epoll_event>(0x100);
-    errno_check_err!(
-        unsafe { libc::epoll_ctl(epfd, EPOLL_CTL_ADD, epfd, array_ptr) },
-        libc::EFAULT
-    );
+    // Both descriptors refer to the same epoll instance, which cannot monitor itself.
+    for fd in [epfd, duplicate] {
+        let err = epoll_ctl_add(epfd, fd, EPOLLIN).unwrap_err();
+        assert_os_err!(err, libc::EINVAL);
+    }
+
+    // Equal descriptor numbers alone do not imply self-registration if both are invalid.
+    let err = epoll_ctl(-1, EPOLL_CTL_ADD, -1, Ev { events: EPOLLIN, data: 0 }).unwrap_err();
+    assert_os_err!(err, libc::EBADF);
+
+    errno_check(unsafe { libc::close(duplicate) });
+    errno_check(unsafe { libc::close(epfd) });
 }
 
 // We previously used check_and_update_readiness the moment a file description is registered in an
