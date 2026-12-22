@@ -448,7 +448,7 @@ trait EvalContextPrivExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 return finish.call(ecx, Ok(0));
             } else if socket.is_nonblock.get() || is_non_block {
                 // Non-blocking socketpair with writer and empty buffer.
-                // https://linux.die.net/man/2/read
+                // https://man7.org/linux/man-pages/man2/read.2.html
                 // EAGAIN or EWOULDBLOCK can be returned for socket,
                 // POSIX.1-2001 allows either error to be returned for this case.
                 // Since there is no ErrorKind for EAGAIN, WouldBlock is used.
@@ -528,7 +528,7 @@ trait EvalContextPrivExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     /// For more information on the arguments see the socketpair manpage:
-    /// <https://linux.die.net/man/2/socketpair>
+    /// <https://man7.org/linux/man-pages/man2/socketpair.2.html>
     fn socketpair(
         &mut self,
         domain: &OpTy<'tcx>,

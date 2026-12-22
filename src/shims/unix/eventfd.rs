@@ -79,7 +79,7 @@ impl FileDescription for EventFd {
     /// file descriptor has been made nonblocking.
     ///
     /// A write fails with the error EINVAL if the size of the
-    /// supplied buffer is less than 8 bytes, or if an attempt is
+    /// supplied buffer is not exactly 8 bytes, or if an attempt is
     /// made to write the value 0xffffffffffffffff.
     fn write<'tcx>(
         self: FileDescriptionRef<Self>,
@@ -91,8 +91,7 @@ impl FileDescription for EventFd {
     ) -> InterpResult<'tcx> {
         // We're treating the buffer as a `u64`.
         let ty = ecx.machine.layouts.u64;
-        // Check the size of slice, and return error if the size is wrong. The docs say we only
-        // error when the size is too small, but Linux seems to also error when the size is too big.
+        // eventfd(2) only mentions short writes, but Linux also rejects oversized writes.
         if len != ty.layout.size.bytes() {
             return finish.call(ecx, Err(ErrorKind::InvalidInput.into()));
         }
@@ -147,7 +146,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     /// `EFD_NONBLOCK` - Set the `O_NONBLOCK` file status flag on the new open file description.
     /// `EFD_SEMAPHORE` - miri does not support semaphore-like semantics.
     ///
-    /// <https://linux.die.net/man/2/eventfd>
+    /// <https://man7.org/linux/man-pages/man2/eventfd.2.html>
     fn eventfd(
         &mut self,
         [val, flags]: [&OpTy<'tcx>; 2],
