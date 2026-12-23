@@ -99,8 +99,6 @@ fn main() {
     test_cloexec();
     #[cfg(target_os = "linux")]
     test_statx();
-    #[cfg(target_os = "linux")]
-    test_statx_on_empty_path();
 
     test_pread::<libc::off_t>(libc::pread);
     #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -372,10 +370,8 @@ fn test_statx() {
     errno_check(unsafe { libc::close(dirfd) });
 
     fs::remove_file(&path).unwrap();
-}
 
-#[cfg(target_os = "linux")]
-fn test_statx_on_empty_path() {
+    // ## Test with empty path.
     let bytes = b"hello";
     let path = utils::prepare_with_content("miri_test_libc_statx_fd.txt", bytes);
     let file = File::open(&path).unwrap();
