@@ -345,21 +345,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
                 ecx.Sleep(timeout)?;
             }
-            "CreateWaitableTimerExW" => {
-                // FIXME: This does not have a direct test (#3179).
-                let [attributes, name, flags, access] = &ecx.check_shim_sig(
-                    shim_sig!(extern "system" fn(*_, *_, u32, u32) -> winapi::HANDLE),
-                    (link_name, abi, args),
-                )?;
-                ecx.read_pointer(attributes)?;
-                ecx.read_pointer(name)?;
-                ecx.read_scalar(flags)?.to_u32()?;
-                ecx.read_scalar(access)?.to_u32()?;
-                // Unimplemented. Always return failure.
-                let not_supported = ecx.eval_windows("c", "ERROR_NOT_SUPPORTED");
-                ecx.set_last_error(not_supported)?;
-                ecx.write_int(0, dest)?;
-            }
 
             // Synchronization primitives
             "InitOnceBeginInitialize" => {
@@ -559,7 +544,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 ecx.write_int(0, dest)?; // STATUS_SUCCESS
             }
             "GetConsoleScreenBufferInfo" => {
-                // FIXME: This does not have a direct test (#3179).
                 // `term` needs this, so we fake it.
                 let [console, buffer_info] = &ecx.check_shim_sig(
                     shim_sig!(extern "system" fn(winapi::HANDLE, *_) -> winapi::BOOL),
@@ -774,6 +758,18 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 )?;
 
                 ecx.set_last_error(IoError::WindowsError("ERROR_NOT_SUPPORTED"))?;
+                ecx.write_int(0, dest)?;
+            }
+            "CreateWaitableTimerExW" if ecx.frame_in_std() => {
+                // Std uses this to create a high-resolution timer for `thread::sleep`.
+                // We return an error so that Miri doesn't have to emulate the timer,
+                // because std uses `Sleep` when an error occurs.
+                let [_attributes, _name, _flags, _access] = &ecx.check_shim_sig(
+                    shim_sig!(extern "system" fn(*_, *_, u32, u32) -> winapi::HANDLE),
+                    (link_name, abi, args),
+                )?;
+                let not_supported = ecx.eval_windows("c", "ERROR_NOT_SUPPORTED");
+                ecx.set_last_error(not_supported)?;
                 ecx.write_int(0, dest)?;
             }
 
