@@ -126,36 +126,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 }
             }
 
-            // Miscellaneous
-            "__error" => {
-                let [] =
-                    &ecx.check_shim_sig(shim_sig!(extern "C" fn() -> *_), (link_name, abi, args))?;
-                let errno_place = ecx.last_error_place()?;
-                ecx.write_scalar(errno_place.to_ref(ecx).to_scalar(), dest)?;
-            }
-            "__xuname" => {
-                // FreeBSD uses __xuname under the hood to implement uname, see:
-                // https://github.com/freebsd/freebsd-src/blob/3542d60fb8042474f66fbf2d779ed8c5a80d0f78/sys/sys/utsname.h#L64
-                // https://github.com/freebsd/freebsd-src/blob/3542d60fb8042474f66fbf2d779ed8c5a80d0f78/lib/libc/gen/uname.c#L44
-                let [size, uname] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *libc::utsname) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.uname(uname, Some(size))?;
-                ecx.write_scalar(result, dest)?;
-            }
-
-            // Incomplete shims that we "stub out" just to get std to work.
-            // These shims are enabled only when the caller is in the standard library.
-            "pthread_attr_get_np" if ecx.frame_in_std() => {
-                let [_thread, attr] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(libc::pthread_t, *libc::pthread_attr_t) -> i32),
-                    (link_name, abi, args),
-                )?;
-                // The caller will `pthread_attr_destroy` this, so it needs to be initialized.
-                ecx.pthread_attr_init(attr, dest)?;
-            }
-
             _ => return interp_ok(EmulateItemResult::NotSupported),
         }
         interp_ok(EmulateItemResult::NeedsReturn)
