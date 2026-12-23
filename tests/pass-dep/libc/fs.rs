@@ -2992,10 +2992,16 @@ fn test_readlink() {
     .unwrap_err();
     assert_eq!(err.raw_os_error().unwrap(), libc::ENOENT);
 
-    errno_check_err!(
-        unsafe { libc::readlink(symlink_c_ptr, small_buf.as_mut_ptr().cast(), 0) },
-        libc::EINVAL
-    );
+    // On Linux/Android, if the buffer size is not positive,
+    // errno is set to EINVAL; whereas in POSIX, it may return 0.
+    if cfg!(any(target_os = "linux", target_os = "android")) {
+        errno_check_err!(
+            unsafe { libc::readlink(symlink_c_ptr, small_buf.as_mut_ptr().cast(), 0) },
+            libc::EINVAL
+        );
+    } else {
+        errno_check(unsafe { libc::readlink(symlink_c_ptr, small_buf.as_mut_ptr().cast(), 0) });
+    }
 }
 
 fn test_linkat() {
