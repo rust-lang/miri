@@ -2,6 +2,7 @@ use std::collections::hash_map::Entry;
 use std::io::Write;
 use std::mem;
 use std::path::Path;
+use std::time::Duration;
 
 use rustc_abi::{Align, ExternAbi, Size};
 use rustc_ast::Mutability;
@@ -63,6 +64,19 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                     return interp_ok(None);
                 }
             }
+        }
+
+        // FIXME: Once everything is migrated to `declare_shim!`, we probably
+        // want to invoke this only for `ShimmedSymbol::Function` as static data
+        // should not rely on readiness being up-to-date.
+        if ecx.machine.communicate() {
+            // When isolation is disabled we need to check for new host I/O events before
+            // running any shimmed function. This is needed to ensure that the shim we
+            // execute has up-to-date information about host readiness (as reflected
+            // e.g. by epoll) even if the current thread never yields.
+
+            // Perform a non-blocking poll for newly available I/O events from the OS.
+            ecx.poll_and_unblock(Some(Duration::ZERO))?;
         }
 
         // To avoid bugs due to keeping PlaceTy around too long, we always

@@ -527,15 +527,23 @@ trait EvalContextPrivExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
+    declare_shim! {
+        name: socketpair,
+        sig: extern "C" fn(i32, i32, i32, *i32) -> i32,
+    }
+    declare_shim! {
+        name: __xnet_socketpair,
+        sig: extern "C" fn(i32, i32, i32, *i32) -> i32,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Solaris | Os::Illumos),
+        call: |ecx, args, dest| ecx.socketpair(args, dest),
+    }
     /// For more information on the arguments see the socketpair manpage:
     /// <https://linux.die.net/man/2/socketpair>
     fn socketpair(
         &mut self,
-        domain: &OpTy<'tcx>,
-        type_: &OpTy<'tcx>,
-        protocol: &OpTy<'tcx>,
-        sv: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
+        [domain, type_, protocol, sv]: [&OpTy<'tcx>; 4],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let domain = ecx.read_scalar(domain)?.to_i32()?;
@@ -626,25 +634,39 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // Insert the file description to the fd table, generating the file descriptors.
         let fd_flags = FileDescriptorFlags { is_cloexec };
         let Some(sv0) = ecx.machine.fds.insert(fd0, fd_flags) else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EMFILE"));
+            return ecx.set_errno_and_return_neg1(LibcError("EMFILE"), dest);
         };
         let Some(sv1) = ecx.machine.fds.insert(fd1, fd_flags) else {
             ecx.close(sv0)?; // don't leak the first FD
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EMFILE"));
+            return ecx.set_errno_and_return_neg1(LibcError("EMFILE"), dest);
         };
 
         // Return socketpair file descriptors to the caller.
         ecx.write_int(sv0, &sv)?;
         ecx.write_int(sv1, &ecx.project_c_array_field(&sv, 1)?)?;
 
-        interp_ok(Scalar::from_i32(0))
+        ecx.write_int(0, dest)
     }
 
+    declare_shim! {
+        name: pipe,
+        sig: extern "C" fn(*i32) -> i32,
+        call: |ecx, args, dest| ecx.pipe2(args, /* flags */ None, dest),
+    }
+    declare_shim! {
+        name: pipe2,
+        sig: extern "C" fn(*i32, i32) -> i32,
+        // Currently this function does not exist on all Unixes, e.g. on macOS.
+        available_on: |tcx|
+            matches!(tcx.sess.target.os, Os::Linux | Os::Android | Os::FreeBsd | Os::Solaris | Os::Illumos),
+        call: |ecx, [args @ .., flags], dest| ecx.pipe2(args, Some(flags), dest),
+    }
     fn pipe2(
         &mut self,
-        pipefd: &OpTy<'tcx>,
+        [pipefd]: [&OpTy<'tcx>; 1],
         flags: Option<&OpTy<'tcx>>,
-    ) -> InterpResult<'tcx, Scalar> {
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let pipefd = ecx.deref_pointer(pipefd)?;
@@ -689,17 +711,17 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // Insert the file description to the fd table, generating the file descriptors.
         let fd_flags = FileDescriptorFlags { is_cloexec };
         let Some(pipefd0) = fds.insert(fd0, fd_flags) else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EMFILE"));
+            return ecx.set_errno_and_return_neg1(LibcError("EMFILE"), dest);
         };
         let Some(pipefd1) = fds.insert(fd1, fd_flags) else {
             ecx.close(pipefd0)?; // don't leak the first FD
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EMFILE"));
+            return ecx.set_errno_and_return_neg1(LibcError("EMFILE"), dest);
         };
 
         // Return file descriptors to the caller.
         ecx.write_int(pipefd0, &pipefd)?;
         ecx.write_int(pipefd1, &ecx.project_c_array_field(&pipefd, 1)?)?;
 
-        interp_ok(Scalar::from_i32(0))
+        ecx.write_int(0, dest)
     }
 }
