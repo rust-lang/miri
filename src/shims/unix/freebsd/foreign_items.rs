@@ -4,7 +4,6 @@ use rustc_middle::ty::Ty;
 use rustc_span::Symbol;
 use rustc_target::callconv::FnAbi;
 
-use super::sync::EvalContextExt as _;
 use crate::shims::os_str::PathConversion;
 use crate::shims::unix::*;
 use crate::*;
@@ -127,15 +126,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 }
             }
 
-            // Synchronization primitives
-            "_umtx_op" => {
-                let [obj, op, val, uaddr, uaddr2] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*_, i32, usize, *_, *_) -> i32),
-                    (link_name, abi, args),
-                )?;
-                ecx._umtx_op(obj, op, val, uaddr, uaddr2, dest)?;
-            }
-
             // Miscellaneous
             "__error" => {
                 let [] =
@@ -154,13 +144,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 let result = ecx.uname(uname, Some(size))?;
                 ecx.write_scalar(result, dest)?;
             }
-            "sysctl" => {
-                let [names, name_len, old_p, old_len_p, new_p, new_p_len] = ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*i32, u32, *_, *u32, *_, usize) -> i32),
-                    (link_name, abi, args),
-                )?;
-                ecx.sysctl(names, name_len, old_p, old_len_p, new_p, new_p_len, dest)?;
-            }
 
             // Incomplete shims that we "stub out" just to get std to work.
             // These shims are enabled only when the caller is in the standard library.
@@ -178,6 +161,10 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(EmulateItemResult::NeedsReturn)
     }
 
+    declare_shim! {
+        name: sysctl,
+        sig: extern "C" fn(*i32, u32, *_, *u32, *_, usize) -> i32,
+    }
     /// The  `sysctl()`  function  retrieves  system information and allows processes
     /// with appropriate privileges to get/set system  information
     /// The state is described using a ``Management Information Base'' (MIB)  style
@@ -186,21 +173,16 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     /// Currently this shim only supports the name used by `std::env::current_exe`.
     fn sysctl(
         &mut self,
-        names: OpTy<'tcx>, // C array (i.e., pointer) with `i32` elements
-        name_len: OpTy<'tcx>,
-        old_p: OpTy<'tcx>,
-        old_len_p: OpTy<'tcx>,
-        new_p: OpTy<'tcx>,
-        new_p_len: OpTy<'tcx>,
+        [names, name_len, old_p, old_len_p, new_p, new_p_len]: [&OpTy<'tcx>; 6],
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
-        let names = ecx.deref_pointer(&names)?;
-        let name_len = ecx.read_scalar(&name_len)?.to_u32()?;
+        let names = ecx.deref_pointer(names)?;
+        let name_len = ecx.read_scalar(name_len)?.to_u32()?;
 
-        let old_p = ecx.read_pointer(&old_p)?; // "old value"
-        let old_len_place = ecx.deref_pointer(&old_len_p)?;
+        let old_p = ecx.read_pointer(old_p)?; // "old value"
+        let old_len_place = ecx.deref_pointer(old_len_p)?;
         let old_len_p = old_len_place.ptr();
 
         let ctl_maxname = u32::try_from(ecx.eval_libc_i32("CTL_MAXNAME"))
@@ -219,8 +201,8 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // Man page: If a new value is not to be set, newp should be set to NULL and
         // newlen set to 0
         // So we make sure the user never wants to update a name.
-        if !ecx.ptr_is_null(ecx.read_pointer(&new_p)?)?
-            || ecx.read_scalar(&new_p_len)?.to_target_isize(ecx)? != 0
+        if !ecx.ptr_is_null(ecx.read_pointer(new_p)?)?
+            || ecx.read_scalar(new_p_len)?.to_target_isize(ecx)? != 0
         {
             throw_unsup_format!("`sysctl` does not support setting new values");
         }
