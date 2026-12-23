@@ -52,6 +52,7 @@ fn main() {
     test_readv();
     test_writev();
     test_sendmsg_vectored();
+    test_sendmsg_vectored_blocking();
 
     test_getsockname_ipv4_connect();
 
@@ -762,6 +763,81 @@ fn test_sendmsg_vectored() {
     // The vectored write should write the entire buffer because we don't have
     // short writes on sockets.
     assert_eq!(*buffer, *TEST_BYTES);
+}
+
+/// Test sending vectored data using `sendmsg` and ensure
+/// that the temporary buffer is properly deallocated when the
+/// operation blocks.
+fn test_sendmsg_vectored_blocking() {
+    let (server_sockfd, addr) = net::make_tcp_listener_ipv4().unwrap();
+    let client_sockfd =
+        unsafe { errno_result(libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0)).unwrap() };
+
+    net::connect_ipv4(client_sockfd, addr).unwrap();
+    let (peerfd, _) = net::accept_ipv4(server_sockfd).unwrap();
+
+    let (buffer1, buffer2) = [42u8; 32_000].split_at(3);
+    let iov = [
+        libc::iovec { iov_base: ptr::null_mut::<libc::c_void>(), iov_len: 0 as libc::size_t },
+        libc::iovec {
+            iov_base: buffer1.as_ptr().cast::<libc::c_void>().cast_mut(),
+            iov_len: buffer1.len() as libc::size_t,
+        },
+        libc::iovec {
+            iov_base: buffer2.as_ptr().cast::<libc::c_void>().cast_mut(),
+            iov_len: buffer2.len() as libc::size_t,
+        },
+    ];
+
+    let message = libc::msghdr {
+        msg_iov: iov.as_ptr().cast_mut(),
+        // On some platforms `msg_iovlen` is `libc::c_int` (BSDs, Solarish), while on others
+        // it's a `libc::size_t` (Linux). We thus implicitly convert this `usize` into the
+        // appropriate type for the current target.
+        msg_iovlen: iov.len().try_into().unwrap(),
+        ..unsafe { std::mem::zeroed() }
+    };
+
+    // We set SO_SNDTIMEO to prevent blocking operations from blocking indefinitely.
+    let timeout = libc::timeval { tv_sec: 0, tv_usec: 40_000 };
+    net::setsockopt(client_sockfd, libc::SOL_SOCKET, libc::SO_SNDTIMEO, timeout).unwrap();
+
+    // We fill up the write buffer of the socket and then attempt to write again.
+    let mut total_bytes_written = 0;
+    loop {
+        let result = unsafe {
+            errno_result(libc::sendmsg(client_sockfd, &message, /* flags */ 0))
+        };
+        match result {
+            Ok(bytes_written) => total_bytes_written += bytes_written,
+            // When we get an EAGAIN/EWOULDBLOCK when writing into a blocking socket, we know
+            // it's because of the write timeout exceeding because the write buffer is full.
+            Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+            Err(err) => panic!("unexpected error whilst filling up buffer: {err}"),
+        }
+    }
+
+    // We reset SO_SNDTIMEO; blocking operations can now again block indefinitely.
+    let timeout = libc::timeval { tv_sec: 0, tv_usec: 0 };
+    net::setsockopt(client_sockfd, libc::SOL_SOCKET, libc::SO_SNDTIMEO, timeout).unwrap();
+
+    let server_thread = thread::spawn(move || {
+        // The main thread yielded because the write operation blocked.
+        // We now read some bytes to allow the write operation to succeed.
+        // We might need to read quite some bytes until the socket is again
+        // marked as "writable".
+
+        let mut buffer = [0u8; 32_000];
+        for _ in 0..(total_bytes_written / 32_000) {
+            libc_utils::read_exact(peerfd, &mut buffer).unwrap();
+        }
+    });
+
+    unsafe {
+        errno_result(libc::sendmsg(client_sockfd, &message, /* flags */ 0)).unwrap()
+    };
+
+    server_thread.join().unwrap();
 }
 
 /// Test the `getsockname` syscall on a connected IPv4 socket.
