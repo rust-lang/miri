@@ -10,6 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 #[path = "../../utils/libc.rs"]
+#[macro_use]
 mod libc_utils;
 use libc_utils::*;
 
@@ -83,12 +84,8 @@ fn test_read_write() {
     assert_eq!(err.raw_os_error(), Some(libc::EINVAL));
 
     // `read`/`write` with 0 length should fail with EINVAL.
-    // The Miri `read`/`write` code includes a separate path for cases where the length is 0;
-    // eventfd should not enter this path.
-    let err = errno_result(unsafe { libc::read(fd, buf.as_mut_ptr().cast(), 0) }).unwrap_err();
-    assert_eq!(err.raw_os_error(), Some(libc::EINVAL));
-    let err = errno_result(unsafe { libc::write(fd, buf.as_ptr().cast(), 0) }).unwrap_err();
-    assert_eq!(err.raw_os_error(), Some(libc::EINVAL));
+    errno_check_err!(unsafe { libc::read(fd, buf.as_mut_ptr().cast(), 0) }, libc::EINVAL);
+    errno_check_err!(unsafe { libc::write(fd, buf.as_ptr().cast(), 0) }, libc::EINVAL);
 }
 
 fn test_race() {
