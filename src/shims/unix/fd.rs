@@ -858,14 +858,6 @@ trait EvalContextPrivExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
-        // Handle the zero-sized case. The man page says:
-        // > If count is zero, read() may detect the errors described below.  In the absence of any
-        // > errors, or if read() does not check for errors, a read() with a count of 0 returns zero
-        // > and has no other effects.
-        if len == 0 {
-            return finish.call(ecx, Ok(0));
-        }
-
         // Non-deterministically decide to further reduce the length, simulating a partial read (but
         // never to 0, that would indicate EOF).
         let len = if ecx.machine.short_fd_operations
@@ -907,17 +899,6 @@ trait EvalContextPrivExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         finish: DynMachineCallback<'tcx, Result<u64, IoError>>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
-
-        // Handle the zero-sized case. The man page says:
-        // > If count is zero and fd refers to a regular file, then write() may return a failure
-        // > status if one of the errors below is detected.  If no errors are detected, or error
-        // > detection is not performed, 0 is returned without causing any other effect.   If  count
-        // > is  zero  and  fd refers to a file other than a regular file, the results are not
-        // > specified.
-        if len == 0 {
-            // For now let's not open the can of worms of what exactly "not specified" could mean...
-            return finish.call(ecx, Ok(0));
-        }
 
         // Non-deterministically decide to further reduce the length, simulating a partial write.
         // We avoid reducing the write size to 0: the docs seem to be entirely fine with that,
