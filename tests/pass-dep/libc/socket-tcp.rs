@@ -798,9 +798,8 @@ fn test_sendmsg_vectored_blocking() {
         ..unsafe { std::mem::zeroed() }
     };
 
-    // We set SO_SNDTIMEO to prevent blocking operations from blocking indefinitely.
-    let timeout = libc::timeval { tv_sec: 0, tv_usec: 40_000 };
-    net::setsockopt(client_sockfd, libc::SOL_SOCKET, libc::SO_SNDTIMEO, timeout).unwrap();
+    // We set the socket to non-blocking so we can fill it all the way up.
+    errno_check(unsafe { libc::fcntl(client_sockfd, libc::F_SETFL, libc::O_NONBLOCK) });
 
     // We fill up the write buffer of the socket and then attempt to write again.
     let mut total_bytes_written = 0;
@@ -810,18 +809,18 @@ fn test_sendmsg_vectored_blocking() {
         };
         match result {
             Ok(bytes_written) => total_bytes_written += bytes_written,
-            // When we get an EAGAIN/EWOULDBLOCK when writing into a blocking socket, we know
-            // it's because of the write timeout exceeding because the write buffer is full.
+            // When we get an EAGAIN/EWOULDBLOCK we know the buffer is full.
             Err(err) if err.kind() == ErrorKind::WouldBlock => break,
             Err(err) => panic!("unexpected error whilst filling up buffer: {err}"),
         }
     }
 
-    // We reset SO_SNDTIMEO; blocking operations can now again block indefinitely.
-    let timeout = libc::timeval { tv_sec: 0, tv_usec: 0 };
-    net::setsockopt(client_sockfd, libc::SOL_SOCKET, libc::SO_SNDTIMEO, timeout).unwrap();
+    // Make the socket blocking again.
+    errno_check(unsafe { libc::fcntl(client_sockfd, libc::F_SETFL, 0) });
 
     let server_thread = thread::spawn(move || {
+        // Let main thread go first.
+        yield_now();
         // The main thread yielded because the write operation blocked.
         // We now read some bytes to allow the write operation to succeed.
         // We might need to read quite some bytes until the socket is again
@@ -833,6 +832,7 @@ fn test_sendmsg_vectored_blocking() {
         }
     });
 
+    // This write will block, and will then be unblocked by the other thread.
     unsafe {
         errno_result(libc::sendmsg(client_sockfd, &message, /* flags */ 0)).unwrap()
     };
