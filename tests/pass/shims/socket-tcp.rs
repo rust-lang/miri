@@ -6,7 +6,7 @@
 #![feature(tcp_keepalive)]
 #![feature(ipv6_hop_limit)]
 
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, IoSlice, IoSliceMut, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -20,6 +20,7 @@ fn main() {
     test_connect_with_timeout();
     test_connect_with_timeout_error();
     test_read_write();
+    test_read_write_vectored();
     test_peek();
     test_peer_addr();
     test_shutdown();
@@ -107,6 +108,41 @@ fn test_read_write() {
     let mut buffer = [0; TEST_BYTES.len()];
     stream.read_exact(&mut buffer).unwrap();
     assert_eq!(&buffer, TEST_BYTES);
+
+    handle.join().unwrap();
+}
+
+/// Test reading and writing into two connected sockets using vectored operations
+/// and ensuring that the other side receives the correct bytes.
+fn test_read_write_vectored() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    // Get local address with randomized port to know where
+    // we need to connect to.
+    let address = listener.local_addr().unwrap();
+
+    let (write_buf1, write_buf2) = TEST_BYTES.split_at(TEST_BYTES.len() / 2);
+
+    let handle = thread::spawn(move || {
+        let (mut stream, _addr) = listener.accept().unwrap();
+        let bytes_written =
+            stream.write_vectored(&[IoSlice::new(write_buf1), IoSlice::new(write_buf2)]).unwrap();
+        assert_eq!(bytes_written, TEST_BYTES.len());
+    });
+
+    let mut stream = TcpStream::connect(address).unwrap();
+
+    // We make the read buffer bigger than the data we actually write.
+    let mut read_buffer = [42u8; TEST_BYTES.len() + 5];
+    let (read_buf1, read_buf2) = read_buffer.split_at_mut(TEST_BYTES.len() / 2);
+
+    let bytes_read = stream
+        .read_vectored(&mut [IoSliceMut::new(read_buf1), IoSliceMut::new(read_buf2)])
+        .unwrap();
+    assert_eq!(bytes_read, TEST_BYTES.len());
+
+    assert_eq!(&read_buffer[0..TEST_BYTES.len()], TEST_BYTES);
+    // The excess bytes of the last buffer should be left unchanged.
+    assert_eq!(&read_buffer[TEST_BYTES.len()..], &[42u8; 5]);
 
     handle.join().unwrap();
 }
