@@ -25,7 +25,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net",
 futures = { version = "0.3.0", default-features = false, features = ["alloc", "async-await"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_System_Environment",
     "Win32_System_LibraryLoader",
@@ -34,6 +34,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Performance",
     "Win32_Storage_FileSystem",
     "Win32_Security",
+    "Win32_Security_Authentication_Identity",
     "Win32_Security_Cryptography",
     "Win32_System_IO",
     "Wdk_Storage_FileSystem",

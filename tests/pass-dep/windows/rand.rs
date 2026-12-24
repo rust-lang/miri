@@ -1,21 +1,13 @@
 //@only-target: windows # this directly tests windows-only functions
 //@run-native
 
-use core::ffi::c_void;
 use core::mem::size_of_val;
 use core::ptr::null_mut;
 
+use windows_sys::Win32::Security::Authentication::Identity::RtlGenRandom;
 use windows_sys::Win32::Security::Cryptography::{
     BCRYPT_RNG_ALG_HANDLE, BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom, ProcessPrng,
 };
-
-// FIXME: `windows-sys` declares the return type as bool. The SDK declares it as BOOLEAN (u8).
-// https://github.com/microsoft/windows-rs/issues/5437
-#[link(name = "advapi32")]
-unsafe extern "system" {
-    #[link_name = "SystemFunction036"]
-    fn RtlGenRandom(buffer: *mut c_void, len: u32) -> u8;
-}
 
 fn main() {
     let mut key = [0u8; 24];
