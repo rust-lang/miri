@@ -55,7 +55,7 @@ capstone = { version = "0.14", features = ["arch_x86", "full"], default-features
 genmc-sys = { path = "./genmc-sys/", version = "0.1.0", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Storage_FileSystem",
 ] }
 
