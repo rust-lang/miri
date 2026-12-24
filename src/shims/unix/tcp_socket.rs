@@ -1011,8 +1011,8 @@ impl UnixSocketFileDescription for TcpSocket {
         // We consume the error. `self.error` is now guaranteed to be `None`.
         let err = self.error.take();
 
-        // We know there is no longer an async error and thus we need to update the
-        // I/O and fd readiness of the socket.
+        // We clear the error readiness. Native Linux seems to sometimes but not
+        // always do this? Details are unclear, also see the test_connect_nonblock_err test.
         self.io_readiness.borrow_mut().error = false;
         ecx.update_fd_readiness(self, ReadinessUpdateFlags::DEFAULT)?;
 

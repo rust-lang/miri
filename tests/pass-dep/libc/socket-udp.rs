@@ -106,7 +106,7 @@ fn test_getsockname_ipv4_connect() {
 
     // Destiniation address of the UDP socket.
     // There is no deeper meaning behind choice of the address and the port.
-    let addr = net::sock_addr_ipv4([127, 0, 1, 3], 7564);
+    let addr = net::sock_addr_ipv4([192, 0, 2, 1], 7564);
 
     net::connect_ipv4(sockfd, addr).unwrap();
 

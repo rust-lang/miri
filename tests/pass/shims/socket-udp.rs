@@ -34,7 +34,7 @@ fn test_create_ipv6() {
 /// Test setting the default destination address using `connect`.
 fn test_connect() {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    socket.connect("127.0.1.1:8080").unwrap()
+    socket.connect("127.0.0.1:8080").unwrap()
 }
 
 /// Test reading and writing into two connected sockets and ensuring

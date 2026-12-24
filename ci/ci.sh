@@ -193,7 +193,6 @@ case $HOST_TARGET in
     ;;
   x86_64-unknown-freebsd)
     TEST_TIER=2 run_tests
-    # Don't put Linux targets here, they need address 127.0.1.1 which the VM does not seem to have.
     TEST_TIER=2 TEST_TARGET=x86_64-pc-windows-gnullvm run_tests
     TEST_TARGET=tests/x86_64-unknown-kernel.json MIRI_NO_STD=1 MIRIFLAGS="-Zunstable-options" run_tests_minimal no_std # JSON target
     ;;

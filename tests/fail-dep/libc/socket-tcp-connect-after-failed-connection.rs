@@ -1,8 +1,6 @@
 //@only-target: linux android illumos
 //@compile-flags: -Zmiri-disable-isolation
 
-#![feature(io_error_inprogress)]
-
 #[path = "../../utils/libc.rs"]
 #[macro_use]
 mod libc_utils;
@@ -24,13 +22,13 @@ fn main() {
     // We cannot attempt to connect to a localhost address because
     // it could be the case that a socket from another test is
     // currently listening on `localhost:12321` because we bind to
-    // random ports everywhere. For `127.0.1.1` we know that it's a loopback
-    // address and thus exists but because it's not the standard loopback
-    // address we also assume that nothing is bound to it.
+    // random ports everywhere. For `192.0.2.1` we know that nothing is
+    // listening because it's a blackhole address:
+    // <https://www.rfc-editor.org/rfc/rfc5737>
     // The port `12321` is just a random non-zero port because Windows
     // and Apple hosts return EADDRNOTAVAIL when attempting to connect to
     // a zero port.
-    let addr = net::sock_addr_ipv4([127, 0, 1, 1], 12321);
+    let addr = net::sock_addr_ipv4([192, 0, 2, 1], 12321);
 
     // Non-blocking connect should fail with EINPROGRESS.
     let err = net::connect_ipv4(client_sockfd, addr).unwrap_err();
@@ -51,10 +49,6 @@ fn main() {
     // Depending on the host we receive different error kinds. Thus, we only check
     // that it's a nonzero error code.
     assert!(errno != 0);
-
-    // Ensure that error readiness is cleared after reading SO_ERROR.
-    let readiness = current_epoll_readiness(client_sockfd, EPOLLET | EPOLLOUT | EPOLLERR);
-    assert!(readiness & EPOLLERR == 0);
 
     unsafe {
         //~vERROR: sockets are in an unspecified state after a failed `connect`
