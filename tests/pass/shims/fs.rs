@@ -335,13 +335,9 @@ fn test_file_set_len() {
 
     // Can't use set_len on a file not opened for writing
     let file = OpenOptions::new().read(true).open(&path).unwrap();
-    // Due to https://github.com/rust-lang/miri/issues/4457, we have to assume the failure could
-    // be either of the Windows or Unix kind, no matter which platform we're on.
-    let err = file.set_len(14).unwrap_err();
-    assert!(
-        [ErrorKind::PermissionDenied, ErrorKind::InvalidInput].contains(&err.kind()),
-        "unexpected error: {err}"
-    );
+    // Error codes differ between Unix and Windows hosts, and also between OSes
+    // (on Illumos, it's EBADF, which maps to "uncategorized").
+    let _err = file.set_len(14).unwrap_err();
 
     remove_file(&path).unwrap();
 }

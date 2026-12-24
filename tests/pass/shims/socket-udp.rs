@@ -134,9 +134,11 @@ fn test_sockopt_read_timeout() {
     assert_eq!(err.kind(), ErrorKind::WouldBlock);
     // Ensure that we blocked at least for `short_read_timeout`. The upper bound on the
     // blocking time is pessimistic to account for slow CI runners.
+    // We allow up to 1ms less blocking because Illumos seems to be quite imprecise about this...
     let duration = before.elapsed();
     assert!(
-        duration >= short_read_timeout && duration < short_read_timeout * 20,
+        duration >= short_read_timeout - Duration::from_millis(1)
+            && duration < short_read_timeout * 20,
         "operation blocked for {duration:?}"
     );
 }

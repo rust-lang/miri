@@ -1,6 +1,5 @@
 //@ignore-target: windows
 //@run-native
-#![feature(io_error_inprogress)]
 
 use std::net::SocketAddr;
 use std::os::fd::OwnedFd;
@@ -22,7 +21,7 @@ fn main() {
 
     let address = "192.0.2.1:12321".parse::<SocketAddr>().unwrap();
     let res = socket.connect(&socket2::SockAddr::from(address));
-    assert_eq!(res.unwrap_err().kind(), std::io::ErrorKind::InProgress);
+    assert_eq!(res.unwrap_err().raw_os_error().unwrap(), libc::EINPROGRESS);
 
     let mut socket = TcpStream::from(OwnedFd::from(socket));
     let token = Token(42);
