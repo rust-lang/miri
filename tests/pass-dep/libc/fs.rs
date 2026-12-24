@@ -1113,10 +1113,10 @@ fn test_rmdir() {
     let cpath = utils::into_c_string(&path);
 
     // Removing a non-empty directory should fail.
+    // Illumos returns EEXISTS, apparently.
     let child = path.join("child");
     fs::create_dir(&child).unwrap();
-    let err = errno_result(unsafe { libc::rmdir(cpath.as_ptr()) }).unwrap_err();
-    assert_eq!(err.raw_os_error().unwrap(), libc::ENOTEMPTY);
+    errno_check_err!(unsafe { libc::rmdir(cpath.as_ptr()) }, libc::ENOTEMPTY | libc::EEXIST);
     fs::remove_dir(&child).unwrap();
 
     // Removing an empty directory should succeed.
@@ -1124,14 +1124,12 @@ fn test_rmdir() {
     assert!(!path.exists());
 
     // Removing it again should fail since it no longer exists.
-    let err = errno_result(unsafe { libc::rmdir(cpath.as_ptr()) }).unwrap_err();
-    assert_eq!(err.raw_os_error().unwrap(), libc::ENOENT);
+    errno_check_err!(unsafe { libc::rmdir(cpath.as_ptr()) }, libc::ENOENT);
 
     // Removing a regular file (instead of a directory) should fail.
     let file_path = utils::prepare_with_content("miri_test_libc_rmdir_file.txt", b"hello");
     let c_file_path = utils::into_c_string(&file_path);
-    let err = errno_result(unsafe { libc::rmdir(c_file_path.as_ptr()) }).unwrap_err();
-    assert_eq!(err.raw_os_error().unwrap(), libc::ENOTDIR);
+    errno_check_err!(unsafe { libc::rmdir(c_file_path.as_ptr()) }, libc::ENOTDIR);
     fs::remove_file(&file_path).unwrap();
 }
 
@@ -1155,7 +1153,7 @@ fn test_unlink() {
     let err = errno_result(unsafe { libc::unlink(c_dir_path.as_ptr()) }).unwrap_err();
     // Linux `unlink` call sets errno to `EISDIR`,
     // while POSIX specifies `EPERM`, which macOS returns.
-    assert!(matches!(err.raw_os_error().unwrap(), libc::EISDIR | libc::EPERM));
+    assert_os_err!(err, libc::EISDIR | libc::EPERM);
     assert!(dir_path.exists());
     fs::remove_dir(&dir_path).unwrap();
 }
