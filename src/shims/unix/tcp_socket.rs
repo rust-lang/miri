@@ -103,7 +103,7 @@ struct TcpKeepaliveOptions {
 }
 
 impl TcpKeepaliveOptions {
-    fn into_socket2<'tcx>(&self) -> InterpResult<'tcx, socket2::TcpKeepalive> {
+    fn to_socket2<'tcx>(&self) -> InterpResult<'tcx, socket2::TcpKeepalive> {
         let TcpKeepaliveOptions { retries, retry_interval, idle_time } = *self;
 
         let mut keepalive = socket2::TcpKeepalive::new();
@@ -1678,7 +1678,7 @@ trait EvalContextPrivExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             };
 
             return interp_ok(
-                socket.set_tcp_keepalive(&keepalive.into_socket2()?).map_err(IoError::HostError),
+                socket.set_tcp_keepalive(&keepalive.to_socket2()?).map_err(IoError::HostError),
             );
         }
 
