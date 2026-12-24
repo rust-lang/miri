@@ -3,8 +3,8 @@
 //@run-native
 
 //@revisions: bsd_host other_host
-//@[bsd_host] only-host: macos freebsd
-//@[other_host] ignore-host: macos freebsd
+//@[bsd_host] only-host: macos freebsd illumos
+//@[other_host] ignore-host: macos freebsd illumos
 
 #[path = "../../utils/libc.rs"]
 mod libc_utils;
@@ -395,7 +395,10 @@ fn test_sendto_recvfrom() {
     let bogus_addr = net::sock_addr_ipv4([127, 0, 3, 1], 5124);
     net::connect_ipv4(other_tx_sockfd, bogus_addr).unwrap();
 
-    if !cfg!(any(bsd_host, target_os = "freebsd", target_vendor = "apple")) {
+    // Illumos behaves a lot like BSD in these regards.
+    let bsd_target =
+        cfg!(any(target_os = "freebsd", target_os = "illumos", target_vendor = "apple"));
+    if !cfg!(bsd_host) && !bsd_target {
         // We're on a non-BSD host and on a non-BSD target.
 
         // A `sendto` with the destination address of `rx_addr` should overwrite the
@@ -413,7 +416,7 @@ fn test_sendto_recvfrom() {
             .unwrap()
         };
         assert_eq!(bytes_sent as usize, TEST_BYTES.len());
-    } else if cfg!(any(target_os = "freebsd", target_vendor = "apple")) {
+    } else if bsd_target {
         // We're on a BSD target.
 
         // A `sendto` with a non-null destination address and a configured default
