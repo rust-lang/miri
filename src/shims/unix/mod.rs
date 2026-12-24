@@ -36,7 +36,7 @@ pub use self::foreign_items::EvalContextExt as _;
 pub use self::fs::{DirTable, EvalContextExt as _};
 pub use self::mem::EvalContextExt as _;
 pub use self::poll::EvalContextExt as _;
-pub use self::process::EvalContextExt as _;
+pub use self::process::{EvalContextExt as _, ProcessTable};
 pub use self::socket::EvalContextExt as _;
 pub use self::socket_address::EvalContextExt as _;
 pub use self::sync::EvalContextExt as _;
