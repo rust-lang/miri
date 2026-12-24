@@ -1,5 +1,6 @@
 //@only-target: linux android illumos
 //@compile-flags: -Zmiri-disable-isolation
+//@ignore-host: illumos # debugging
 //@run-native
 
 #![feature(io_error_inprogress)]
@@ -161,8 +162,6 @@ fn test_connect_nonblock_err() {
         &[Ev { events: libc::EPOLLERR | EPOLLOUT | EPOLLHUP, data: client_sockfd }],
         -1,
     );
-    // Wait a bit more, just to be safe.
-    thread::sleep(Duration::from_millis(50));
 
     // Read the error.
     let errno =

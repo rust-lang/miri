@@ -23,6 +23,8 @@ page_size = "0.6"
 # However, without `net` and `signal`, tokio uses fewer relevant system APIs.
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net", "fs", "sync", "signal", "io-util"] }
 futures = { version = "0.3.0", default-features = false, features = ["alloc", "async-await"] }
+socket2 = { version = "0.6.5", features = ["all"] }
+mio = { version = "1.1.1", features = ["os-poll", "net"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [

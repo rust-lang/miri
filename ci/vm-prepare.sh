@@ -42,6 +42,8 @@ curl --proto '=https' --tlsv1.2 -sSf --retry 5 https://sh.rustup.rs | sh -s -- \
 # Source the cargo environment (so we have rutsc in the PATH).
 . "$HOME/.cargo/env"
 
+cargo run --manifest-path=tests/deps/Cargo.toml
+
 # Install the tools we need.
 cargo install --locked -f rustup-toolchain-install-master
 
