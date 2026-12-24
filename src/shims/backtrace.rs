@@ -1,23 +1,21 @@
 use rustc_abi::{FieldIdx, Size};
-use rustc_middle::ty::{self, Instance, Ty};
-use rustc_span::{BytePos, Loc, Symbol, hygiene};
-use rustc_target::callconv::FnAbi;
+use rustc_middle::ty::{self, Instance};
+use rustc_span::{BytePos, Loc, hygiene};
 
 use crate::*;
 
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
-    fn handle_miri_backtrace_size(
+    declare_shim! {
+        name: miri_backtrace_size,
+        sig: extern "Rust" fn(u64) -> usize,
+    }
+    fn miri_backtrace_size(
         &mut self,
-        abi: &FnAbi<'tcx, Ty<'tcx>>,
-        link_name: Symbol,
-        args: &[OpTy<'tcx>],
+        [flags]: [&OpTy<'tcx>; 1],
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
-        let [flags] =
-            &ecx.check_shim_sig(shim_sig!(extern "Rust" fn(u64) -> usize), (link_name, abi, args))?;
-
         let flags = ecx.read_scalar(flags)?.to_u64()?;
         if flags != 0 {
             throw_unsup_format!("unknown `miri_backtrace_size` flags {}", flags);
@@ -28,17 +26,16 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         ecx.write_scalar(Scalar::from_target_usize(frame_count.to_u64(), ecx), dest)
     }
 
-    fn handle_miri_get_backtrace(
+    declare_shim! {
+        name: miri_get_backtrace,
+        sig: extern "Rust" fn(u64, **()) -> (),
+    }
+    fn miri_get_backtrace(
         &mut self,
-        abi: &FnAbi<'tcx, Ty<'tcx>>,
-        link_name: Symbol,
-        args: &[OpTy<'tcx>],
+        [flags, buf]: [&OpTy<'tcx>; 2],
+        _dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
-
-        let [flags, buf] = &ecx
-            .check_shim_sig(shim_sig!(extern "Rust" fn(u64, **()) -> ()), (link_name, abi, args))?;
-
         let flags = ecx.read_scalar(flags)?.to_u64()?;
         let buf_place = ecx.deref_pointer(buf)?;
 
@@ -55,7 +52,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 // We represent a frame pointer by using the `span.lo` value
                 // as an offset into the function's allocation. This gives us an
                 // opaque pointer that we can return to user code, and allows us
-                // to reconstruct the needed frame information in `handle_miri_resolve_frame`.
+                // to reconstruct the needed frame information in `miri_resolve_frame`.
                 // Note that we never actually read or write anything from/to this pointer -
                 // all of the data is represented by the pointer value itself.
                 let fn_ptr = ecx.fn_ptr(FnVal::Instance(instance));
@@ -103,22 +100,18 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok((instance, lo, name, filename))
     }
 
-    fn handle_miri_resolve_frame(
+    declare_shim! {
+        name: miri_resolve_frame,
+        // FIXME: not nice to read the type from std but we don't have a good way to construct the
+        // type here and now. ADTs need a DefId.
+        sig: extern "Rust" fn(*_, u64) -> std::backtrace_rs::backtrace::miri::MiriFrame,
+    }
+    fn miri_resolve_frame(
         &mut self,
-        abi: &FnAbi<'tcx, Ty<'tcx>>,
-        link_name: Symbol,
-        args: &[OpTy<'tcx>],
+        [ptr, flags]: [&OpTy<'tcx>; 2],
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
-
-        // FIXME: not nice to read the type from std but we don't have a good way to construct the
-        // type here and now. ADTs need a DefId.
-        let [ptr, flags] = &ecx.check_shim_sig(
-            shim_sig!(extern "Rust" fn(*_, u64) -> std::backtrace_rs::backtrace::miri::MiriFrame),
-            (link_name, abi, args),
-        )?;
-
         let flags = ecx.read_scalar(flags)?.to_u64()?;
 
         let (fn_instance, lo, name, filename) = ecx.resolve_frame_pointer(ptr)?;
@@ -171,19 +164,16 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(())
     }
 
-    fn handle_miri_resolve_frame_names(
+    declare_shim! {
+        name: miri_resolve_frame_names,
+        sig: extern "Rust" fn(*(), u64, *(), *()) -> (),
+    }
+    fn miri_resolve_frame_names(
         &mut self,
-        abi: &FnAbi<'tcx, Ty<'tcx>>,
-        link_name: Symbol,
-        args: &[OpTy<'tcx>],
+        [ptr, flags, name_ptr, filename_ptr]: [&OpTy<'tcx>; 4],
+        _dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
-
-        let [ptr, flags, name_ptr, filename_ptr] = &ecx.check_shim_sig(
-            shim_sig!(extern "Rust" fn(*(), u64, *(), *()) -> ()),
-            (link_name, abi, args),
-        )?;
-
         let flags = ecx.read_scalar(flags)?.to_u64()?;
         if flags != 0 {
             throw_unsup_format!("unknown `miri_resolve_frame_names` flags {}", flags);

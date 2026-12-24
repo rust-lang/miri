@@ -19,7 +19,6 @@ use rustc_target::callconv::FnAbi;
 use rustc_target::spec::Os;
 
 use super::alloc::EvalContextExt as _;
-use super::backtrace::EvalContextExt as _;
 use crate::concurrency::GenmcEvalContextExt as _;
 use crate::eval::{ExitType, ProgramExitHandler};
 use crate::helpers::EvalContextExt as _;
@@ -516,24 +515,6 @@ trait EvalContextExtPriv<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
                 // Try to run another thread to maximize the chance of finding actual bugs.
                 ecx.yield_active_thread();
-            }
-            // Obtains the size of a Miri backtrace. See the README for details.
-            "miri_backtrace_size" => {
-                ecx.handle_miri_backtrace_size(abi, link_name, args, dest)?;
-            }
-            // Obtains a Miri backtrace. See the README for details.
-            "miri_get_backtrace" => {
-                // `check_shim` happens inside `handle_miri_get_backtrace`.
-                ecx.handle_miri_get_backtrace(abi, link_name, args)?;
-            }
-            // Resolves a Miri backtrace frame. See the README for details.
-            "miri_resolve_frame" => {
-                // `check_shim` happens inside `handle_miri_resolve_frame`.
-                ecx.handle_miri_resolve_frame(abi, link_name, args, dest)?;
-            }
-            // Writes the function and file names of a Miri backtrace frame into a user provided buffer. See the README for details.
-            "miri_resolve_frame_names" => {
-                ecx.handle_miri_resolve_frame_names(abi, link_name, args)?;
             }
             // Writes some bytes to the interpreter's stdout/stderr. See the README for details.
             "miri_write_to_stdout" | "miri_write_to_stderr" => {
