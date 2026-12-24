@@ -664,34 +664,28 @@ fn test_openat(
         errno_check(unsafe { libc::close(fd) });
         errno_check(unsafe { libc::close(dirfd2) });
 
-        // FIXME: O_NOFOLLOW does not work with openat on Windows hosts.
-        // See <https://github.com/rust-lang/miri/issues/5406>.
-        // cfg(bootstrap) -- remove `if` on bootstrap bump so test always runs
-        if cfg!(not(windows_host)) {
-            // That should fail with O_NOFOLLOW.
-            let err = errno_result(unsafe { openat(dirfd, c"dirlink".as_ptr(), libc::O_NOFOLLOW) })
+        // That should fail with O_NOFOLLOW.
+        let err = errno_result(unsafe { openat(dirfd, c"dirlink".as_ptr(), libc::O_NOFOLLOW) })
+            .unwrap_err();
+        assert!(
+            matches!(err.raw_os_error().unwrap(), libc::ELOOP | libc::EMLINK),
+            "unexpected errno: {err}"
+        );
+        let err =
+            errno_result(unsafe { openat(dirfd, c"dir/filelink".as_ptr(), libc::O_NOFOLLOW) })
                 .unwrap_err();
-            assert!(
-                matches!(err.raw_os_error().unwrap(), libc::ELOOP | libc::EMLINK),
-                "unexpected errno: {err}"
-            );
-            let err =
-                errno_result(unsafe { openat(dirfd, c"dir/filelink".as_ptr(), libc::O_NOFOLLOW) })
-                    .unwrap_err();
-            assert!(
-                matches!(err.raw_os_error().unwrap(), libc::ELOOP | libc::EMLINK),
-                "unexpected errno: {err}"
-            );
-            // But if only the first component is a symlink, that works fine.
-            fs::rename(path.join("file.txt"), path.join("dir/file.txt")).unwrap();
-            let fd = errno_result(unsafe {
-                openat(dirfd, c"dirlink/file.txt".as_ptr(), libc::O_NOFOLLOW)
-            })
-            .unwrap();
-            let data = libc_utils::read_to_end(fd).unwrap();
-            assert_eq!(&data, b"data");
-            errno_check(unsafe { libc::close(fd) });
-        }
+        assert!(
+            matches!(err.raw_os_error().unwrap(), libc::ELOOP | libc::EMLINK),
+            "unexpected errno: {err}"
+        );
+        // But if only the first component is a symlink, that works fine.
+        fs::rename(path.join("file.txt"), path.join("dir/file.txt")).unwrap();
+        let fd =
+            errno_result(unsafe { openat(dirfd, c"dirlink/file.txt".as_ptr(), libc::O_NOFOLLOW) })
+                .unwrap();
+        let data = libc_utils::read_to_end(fd).unwrap();
+        assert_eq!(&data, b"data");
+        errno_check(unsafe { libc::close(fd) });
     }
 
     errno_check(unsafe { libc::close(dirfd) });
