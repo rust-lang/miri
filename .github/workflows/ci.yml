@@ -135,8 +135,28 @@ jobs:
             envs: HOST_TARGET
             prepare: ./ci/vm-prepare.sh
             run: |
-                # Source the cargo environment.
-                . "$HOME/.cargo/env"
+                . "$HOME/.cargo/env" # get the right PATH
+                ./ci/ci.sh
+  test-vm-illumos:
+    name: test (x86_64-unknown-illumos)
+    env:
+      HOST_TARGET: x86_64-unknown-illumos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: vmactions/omnios-vm@317e4f8069dad8a65e1520808f1a68ef3fd20565 # v1.3.6
+        with:
+            # Use the latest LTS
+            release: "r151054-build"
+            # We don't want to copy the modified source tree back to the host
+            # file system as this would just be a waste of time.
+            copyback: false
+            envs: HOST_TARGET
+            prepare: ./ci/vm-prepare.sh
+            run: |
+                . "$HOME/.cargo/env" # get the right PATH
                 ./ci/ci.sh
 
   style:

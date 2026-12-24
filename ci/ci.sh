@@ -174,7 +174,6 @@ case $HOST_TARGET in
     TEST_TIER=2 TEST_TARGET=armv7-unknown-linux-gnueabihf run_tests
     TEST_TIER=2 TEST_TARGET=i686-unknown-freebsd run_tests # 32bit on 64bit
     TEST_TIER=2 TEST_TARGET=mips-unknown-linux-gnu run_tests # a 32bit big-endian target, and also a target without 64bit atomics
-    TEST_TIER=2 TEST_TARGET=x86_64-unknown-illumos run_tests
     TEST_TIER=2 TEST_TARGET=i686-pc-windows-gnu run_tests
     TEST_TARGET=wasm32-unknown-unknown run_tests_minimal no_std empty_main wasm # this target doesn't really have std
     TEST_TARGET=thumbv7em-none-eabihf  run_tests_minimal no_std
@@ -197,6 +196,9 @@ case $HOST_TARGET in
     # Don't put Linux targets here, they need address 127.0.1.1 which the VM does not seem to have.
     TEST_TIER=2 TEST_TARGET=x86_64-pc-windows-gnullvm run_tests
     TEST_TARGET=tests/x86_64-unknown-kernel.json MIRI_NO_STD=1 MIRIFLAGS="-Zunstable-options" run_tests_minimal no_std # JSON target
+    ;;
+  x86_64-unknown-illumos)
+    TEST_TIER=2 run_tests
     ;;
   *)
     echo "FATAL: unknown host target: $HOST_TARGET"

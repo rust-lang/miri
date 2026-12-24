@@ -10,6 +10,7 @@ set -eux
 uname -a
 case $HOST_TARGET in
     x86_64-unknown-freebsd) deps="pkg install -y libnghttp2 curl bash python" ;;
+    x86_64-unknown-illumos) deps="true" ;; # curl is already installed
     *)
       echo "FATAL: unknown VM host target: $HOST_TARGET"
       exit 1
@@ -38,11 +39,11 @@ curl --proto '=https' --tlsv1.2 -sSf --retry 5 https://sh.rustup.rs | sh -s -- \
     --target "$HOST_TARGET" \
     -y
 
-# Source the cargo environment.
+# Source the cargo environment (so we have rutsc in the PATH).
 . "$HOME/.cargo/env"
 
 # Install the tools we need.
-cargo install --locked -f rustup-toolchain-install-master hyperfine
+cargo install --locked -f rustup-toolchain-install-master
 
 # Install "master" toolchain.
 ./miri toolchain
