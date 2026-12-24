@@ -34,6 +34,7 @@ fn main() {
     test_epoll_lost_events();
     test_ready_list_fetching_logic();
     test_epoll_ctl_self_registration();
+    test_epoll_ctl_invalid_epfd();
     test_epoll_ctl_notification();
     test_epoll_mixed_modes();
     test_epoll_registered_mode_switch();
@@ -568,12 +569,14 @@ fn test_epoll_ctl_self_registration() {
         assert_os_err!(err, libc::EINVAL);
     }
 
-    // Equal descriptor numbers alone do not imply self-registration if both are invalid.
-    let err = epoll_ctl(-1, EPOLL_CTL_ADD, -1, Ev { events: EPOLLIN, data: 0 }).unwrap_err();
-    assert_os_err!(err, libc::EBADF);
-
     errno_check(unsafe { libc::close(duplicate) });
     errno_check(unsafe { libc::close(epfd) });
+}
+
+fn test_epoll_ctl_invalid_epfd() {
+    // An invalid epfd must yield EBADF even when fd has the same value.
+    let err = epoll_ctl(-1, EPOLL_CTL_ADD, -1, Ev { events: EPOLLIN, data: 0 }).unwrap_err();
+    assert_os_err!(err, libc::EBADF);
 }
 
 // We previously used check_and_update_readiness the moment a file description is registered in an

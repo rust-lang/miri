@@ -46,7 +46,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     }
     /// Create a new `Epoll` instance and return a file descriptor referring to it.
     ///
-    /// If `flags` is 0, this is equivalent to `epoll_create(1)`.
+    /// If `flags` is 0, this is equivalent to `epoll_create()`.
     /// If `EPOLL_CLOEXEC` is specified, set the close-on-exec (`FD_CLOEXEC`)
     /// flag on the new file descriptor.
     ///
@@ -76,15 +76,17 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         sig: extern "C" fn(i32, i32, i32, *libc::epoll_event) -> i32,
         available_on: |tcx| matches!(tcx.sess.target.os, Os::Linux | Os::Android | Os::Illumos),
     }
-    /// Modify the interest list of the `Epoll` instance referred to by `epfd`.
+    /// This function performs control operations on the `Epoll` instance referred to by the file
+    /// descriptor `epfd`. It requests that the operation `op` be performed for the target file
+    /// descriptor, `fd`.
     ///
-    /// Valid values for `op` are:
-    /// - `EPOLL_CTL_ADD`: Add an entry containing `fd`, a reference to its open file
-    ///   description, and the settings specified in `event`.
-    /// - `EPOLL_CTL_MOD`: Update the settings of the existing entry for `fd`
-    ///   with those specified in `event`.
-    /// - `EPOLL_CTL_DEL`: Remove the entry for `fd`. The `event` argument
-    ///   is ignored and can be null.
+    /// Valid values for the op argument are:
+    /// `EPOLL_CTL_ADD` - Register the target file descriptor `fd` on the `Epoll` instance referred
+    /// to by the file descriptor `epfd` and associate the event `event` with the open file
+    /// description linked to `fd`.
+    /// `EPOLL_CTL_MOD` - Change the event `event` associated with the target file descriptor `fd`.
+    /// `EPOLL_CTL_DEL` - Deregister the target file descriptor `fd` from the `Epoll` instance
+    /// referred to by `epfd`. The `event` is ignored and can be null.
     ///
     /// <https://man7.org/linux/man-pages/man2/epoll_ctl.2.html>
     fn epoll_ctl(
