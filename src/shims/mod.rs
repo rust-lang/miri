@@ -32,6 +32,7 @@ use rustc_span::Symbol;
 use rustc_target::callconv::FnAbi;
 use rustc_target::spec::Os;
 
+use self::backtrace::EvalContextExt as _;
 pub use self::cpu_affinity::CpuAffinityMask;
 pub use self::files::{FdId, FdTable, FileDescription, FileDescriptionRef, WeakFileDescriptionRef};
 use self::foreign_items::EvalContextExt as _;
@@ -44,6 +45,11 @@ use crate::{MPlaceTy, MiriInterpCx, OpTy, StrictPointer, VisitProvenance};
 
 /// Populate the shims table with function shims.
 fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
+    // backtrace.rs
+    MiriInterpCx::register_miri_backtrace_size(tcx, shims);
+    MiriInterpCx::register_miri_get_backtrace(tcx, shims);
+    MiriInterpCx::register_miri_resolve_frame(tcx, shims);
+    MiriInterpCx::register_miri_resolve_frame_names(tcx, shims);
     // unwind.rs
     MiriInterpCx::register_miri_start_unwind(tcx, shims);
     MiriInterpCx::register__Unwind_RaiseException(tcx, shims);
