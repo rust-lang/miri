@@ -15,8 +15,8 @@ use crate::concurrency::VClock;
 use crate::concurrency::scheduler::DelayedCallbacks;
 use crate::helpers::{Flags, OptionExt};
 use crate::shims::files::{
-    EvalContextExt as _, FileDescription, FileDescriptionRef, FileDescriptorFlags,
-    WeakFileDescriptionRef,
+    DynFileDescriptionRef, ErrorDummy, EvalContextExt as _, FileDescription, FileDescriptionRef,
+    FileDescriptorFlags, WeakFileDescriptionRef,
 };
 use crate::shims::unix::UnixFileDescription;
 use crate::shims::unix::socket::UnixSocketFileDescription;
@@ -570,11 +570,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 domain
             );
         }
-        if type_ != ecx.eval_libc_i32("SOCK_STREAM") {
-            throw_unsup_format!(
-                "socketpair: type {type_:#x} is unsupported, only SOCK_STREAM is allowed",
-            );
-        }
         if protocol != 0 {
             throw_unsup_format!(
                 "socketpair: socket protocol {protocol} is unsupported, \
@@ -582,41 +577,58 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             );
         }
 
-        // Generate file descriptions.
-        let fds = &mut ecx.machine.fds;
-        let fd0 = fds.new_ref(VirtualSocket {
-            readbuf: Some(RefCell::new(Buffer::new())),
-            peer_fd: OnceCell::new(),
-            peer_lost_data: Cell::new(false),
-            blocked_read_tid: RefCell::new(Vec::new()),
-            blocked_write_tid: RefCell::new(Vec::new()),
-            is_nonblock: Cell::new(is_sock_nonblock),
-            fd_type: VirtualSocketType::Socketpair,
-            delayed_callbacks: Rc::clone(&ecx.machine.delayed_callbacks),
-            watched: ReadinessWatched::default(),
-        });
-        let fd1 = fds.new_ref(VirtualSocket {
-            readbuf: Some(RefCell::new(Buffer::new())),
-            peer_fd: OnceCell::new(),
-            peer_lost_data: Cell::new(false),
-            blocked_read_tid: RefCell::new(Vec::new()),
-            blocked_write_tid: RefCell::new(Vec::new()),
-            is_nonblock: Cell::new(is_sock_nonblock),
-            fd_type: VirtualSocketType::Socketpair,
-            delayed_callbacks: Rc::clone(&ecx.machine.delayed_callbacks),
-            watched: ReadinessWatched::default(),
-        });
+        // Generate file descriptions, dispatching on the type.
+        let (fd0, fd1): (DynFileDescriptionRef, DynFileDescriptionRef) =
+            if type_ == ecx.eval_libc_i32("SOCK_STREAM") {
+                let fd0 = ecx.machine.fds.new_ref(VirtualSocket {
+                    readbuf: Some(RefCell::new(Buffer::new())),
+                    peer_fd: OnceCell::new(),
+                    peer_lost_data: Cell::new(false),
+                    blocked_read_tid: RefCell::new(Vec::new()),
+                    blocked_write_tid: RefCell::new(Vec::new()),
+                    is_nonblock: Cell::new(is_sock_nonblock),
+                    fd_type: VirtualSocketType::Socketpair,
+                    delayed_callbacks: Rc::clone(&ecx.machine.delayed_callbacks),
+                    watched: ReadinessWatched::default(),
+                });
+                let fd1 = ecx.machine.fds.new_ref(VirtualSocket {
+                    readbuf: Some(RefCell::new(Buffer::new())),
+                    peer_fd: OnceCell::new(),
+                    peer_lost_data: Cell::new(false),
+                    blocked_read_tid: RefCell::new(Vec::new()),
+                    blocked_write_tid: RefCell::new(Vec::new()),
+                    is_nonblock: Cell::new(is_sock_nonblock),
+                    fd_type: VirtualSocketType::Socketpair,
+                    delayed_callbacks: Rc::clone(&ecx.machine.delayed_callbacks),
+                    watched: ReadinessWatched::default(),
+                });
 
-        // Make the file descriptions point to each other.
-        fd0.peer_fd.set(FileDescriptionRef::downgrade(&fd1)).unwrap();
-        fd1.peer_fd.set(FileDescriptionRef::downgrade(&fd0)).unwrap();
+                // Make the file descriptions point to each other.
+                fd0.peer_fd.set(FileDescriptionRef::downgrade(&fd1)).unwrap();
+                fd1.peer_fd.set(FileDescriptionRef::downgrade(&fd0)).unwrap();
+
+                (fd0, fd1)
+            } else if matches!(ecx.tcx.sess.target.os, Os::Linux)
+                && ecx.frame_in_std()
+                && type_ == ecx.eval_libc_i32("SOCK_SEQPACKET")
+            {
+                // std creates one of these before calling `fork`. We create dummy FDs
+                // so that we can reach the `fork` and show a nice "unsupported" error there.
+                let fd0 = ecx.machine.fds.new_ref(ErrorDummy);
+                let fd1 = ecx.machine.fds.new_ref(ErrorDummy);
+                (fd0, fd1)
+            } else {
+                throw_unsup_format!(
+                    "socketpair: type {type_:#x} is unsupported, only SOCK_STREAM is allowed",
+                );
+            };
 
         // Insert the file description to the fd table, generating the file descriptors.
         let fd_flags = FileDescriptorFlags { is_cloexec };
-        let Some(sv0) = fds.insert(fd0, fd_flags) else {
+        let Some(sv0) = ecx.machine.fds.insert(fd0, fd_flags) else {
             return ecx.set_errno_and_return_neg1_i32(LibcError("EMFILE"));
         };
-        let Some(sv1) = fds.insert(fd1, fd_flags) else {
+        let Some(sv1) = ecx.machine.fds.insert(fd1, fd_flags) else {
             ecx.close(sv0)?; // don't leak the first FD
             return ecx.set_errno_and_return_neg1_i32(LibcError("EMFILE"));
         };
