@@ -1,4 +1,4 @@
-error: unsupported operation: can't call foreign function `fork` on OS `linux`
+error: unsupported operation: can't call foreign function `fork` on OS `...`
   --> RUSTLIB/std/src/sys/process/PLATFORM/unix.rs:LL:CC
    |
 LL |         cvt(libc::fork())

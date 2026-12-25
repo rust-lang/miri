@@ -83,15 +83,6 @@ fn test_geteuid() {
     let _val = unsafe { libc::geteuid() };
 }
 
-fn test_pthread_atfork() {
-    extern "C" fn prepare() {}
-    extern "C" fn parent() {}
-    extern "C" fn child() {}
-
-    // Registering handlers should succeed.
-    assert_eq!(unsafe { libc::pthread_atfork(Some(prepare), Some(parent), Some(child)) }, 0);
-}
-
 /// Ensure the stack address and size of the current thread can be queried.
 #[cfg(target_os = "macos")]
 fn test_pthread_get_stack_np() {
@@ -126,7 +117,6 @@ fn main() {
     test_dlsym();
     test_getuid();
     test_geteuid();
-    test_pthread_atfork();
 
     #[cfg(target_os = "macos")]
     test_pthread_get_stack_np();

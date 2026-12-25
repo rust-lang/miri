@@ -4,6 +4,7 @@
 //@ignore-target: solaris # `std::process::Command::spawn` implemented without `posix_spawnp`, might have a reason
 //@compile-flags: -Zmiri-disable-isolation
 
+//@normalize-stderr-test: "OS `.*`" -> "OS `...`"
 //@error-in-other-file: fork
 
 use std::process::Command;
