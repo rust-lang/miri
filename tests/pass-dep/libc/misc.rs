@@ -83,6 +83,14 @@ fn test_geteuid() {
     let _val = unsafe { libc::geteuid() };
 }
 
+fn test_getgid() {
+    let _val = unsafe { libc::getgid() };
+}
+
+fn test_getegid() {
+    let _val = unsafe { libc::getegid() };
+}
+
 /// Ensure the stack address and size of the current thread can be queried.
 #[cfg(target_os = "macos")]
 fn test_pthread_get_stack_np() {
@@ -117,6 +125,8 @@ fn main() {
     test_dlsym();
     test_getuid();
     test_geteuid();
+    test_getgid();
+    test_getegid();
 
     #[cfg(target_os = "macos")]
     test_pthread_get_stack_np();

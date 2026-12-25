@@ -1255,14 +1255,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 let len = ecx.read_target_usize(len)?;
                 ecx.gen_random(ptr, len)?;
             }
-            "getuid" | "geteuid" => {
-                let [] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn() -> libc::uid_t),
-                    (link_name, abi, args),
-                )?;
-                // For now, just pretend we always have this fixed UID.
-                ecx.write_int(UID, dest)?;
-            }
             "pause" => {
                 let [] =
                     &ecx.check_shim_sig(shim_sig!(extern "C" fn() -> i32), (link_name, abi, args))?;
@@ -1370,7 +1362,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 let result = ecx.deref_pointer(result)?;
 
                 // Must be for "us".
-                if uid != UID {
+                if uid != ecx.get_uid(/* effective */ false) {
                     throw_unsup_format!("`getpwuid_r` on other users is not supported");
                 }
 

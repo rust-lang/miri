@@ -347,6 +347,46 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(Scalar::from_u32(ecx.get_pid()))
     }
 
+    declare_shim! {
+        name: getuid,
+        sig: extern "C" fn() -> libc::uid_t,
+    }
+    fn getuid(&mut self, []: [&OpTy<'tcx>; 0], dest: &MPlaceTy<'tcx>) -> InterpResult<'tcx> {
+        let ecx = self.eval_context_mut();
+        let uid = ecx.get_uid(false);
+        ecx.write_int(uid, dest)
+    }
+
+    declare_shim! {
+        name: geteuid,
+        sig: extern "C" fn() -> libc::uid_t,
+    }
+    fn geteuid(&mut self, []: [&OpTy<'tcx>; 0], dest: &MPlaceTy<'tcx>) -> InterpResult<'tcx> {
+        let ecx = self.eval_context_mut();
+        let uid = ecx.get_uid(true);
+        ecx.write_int(uid, dest)
+    }
+
+    declare_shim! {
+        name: getgid,
+        sig: extern "C" fn() -> libc::gid_t,
+    }
+    fn getgid(&mut self, []: [&OpTy<'tcx>; 0], dest: &MPlaceTy<'tcx>) -> InterpResult<'tcx> {
+        let ecx = self.eval_context_mut();
+        let gid = ecx.get_gid(false);
+        ecx.write_int(gid, dest)
+    }
+
+    declare_shim! {
+        name: getegid,
+        sig: extern "C" fn() -> libc::gid_t,
+    }
+    fn getegid(&mut self, []: [&OpTy<'tcx>; 0], dest: &MPlaceTy<'tcx>) -> InterpResult<'tcx> {
+        let ecx = self.eval_context_mut();
+        let gid = ecx.get_gid(true);
+        ecx.write_int(gid, dest)
+    }
+
     /// `fields_size`, if present, says how large each field of the struct is.
     fn uname(
         &mut self,

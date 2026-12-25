@@ -46,10 +46,14 @@ use crate::shims::ShimTable;
 use crate::*;
 
 // Make up some constants.
-const UID: u32 = 1000;
 const HOSTNAME: &[u8] = b"Miri";
 
 pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
+    // env.rs
+    MiriInterpCx::register_getuid(tcx, shims);
+    MiriInterpCx::register_geteuid(tcx, shims);
+    MiriInterpCx::register_getgid(tcx, shims);
+    MiriInterpCx::register_getegid(tcx, shims);
     // foreign_items.rs
     MiriInterpCx::register_signal(tcx, shims);
     MiriInterpCx::register_getentropy(tcx, shims);
