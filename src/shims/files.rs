@@ -468,6 +468,16 @@ impl FileDescription for NullOutput {
     }
 }
 
+/// Errors on all reads/writes.
+#[derive(Debug)]
+pub struct ErrorDummy;
+
+impl FileDescription for ErrorDummy {
+    fn name(&self) -> &'static str {
+        "error"
+    }
+}
+
 #[derive(Debug)]
 pub struct FileHandle {
     pub(crate) file: fs::File,

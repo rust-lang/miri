@@ -1,0 +1,21 @@
+error: unsupported operation: can't call foreign function `fork` on OS `...`
+  --> RUSTLIB/std/src/sys/process/PLATFORM/unix.rs:LL:CC
+   |
+LL |         cvt(libc::fork())
+   |             ^^^^^^^^^^^^ unsupported operation occurred here
+   |
+   = help: this means the program tried to do something Miri does not support; it does not indicate a bug in the program
+   = note: stack backtrace:
+           0: std::sys::process::PLATFORM::unix::<impl std::sys::process::PLATFORM::common::Command>::do_fork
+               at RUSTLIB/std/src/sys/process/PLATFORM/unix.rs:LL:CC
+           1: std::sys::process::PLATFORM::unix::<impl std::sys::process::PLATFORM::common::Command>::spawn
+               at RUSTLIB/std/src/sys/process/PLATFORM/unix.rs:LL:CC
+           2: std::process::Command::spawn
+               at RUSTLIB/std/src/process.rs:LL:CC
+           3: main
+               at tests/fail/shims/process-fork.rs:LL:CC
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error
+

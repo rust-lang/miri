@@ -1234,17 +1234,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 let result = ecx.isatty(fd)?;
                 ecx.write_scalar(result, dest)?;
             }
-            "pthread_atfork" => {
-                let [prepare, parent, child] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(fn(..) -> _, fn(..) -> _, fn(..) -> _) -> i32),
-                    (link_name, abi, args),
-                )?;
-                ecx.read_pointer(prepare)?;
-                ecx.read_pointer(parent)?;
-                ecx.read_pointer(child)?;
-                // We do not support forking, so there is nothing to do here.
-                ecx.write_int(0, dest)?;
-            }
             "strerror_r" => {
                 let [errnum, buf, buflen] = &ecx.check_shim_sig(
                     shim_sig!(extern "C" fn(i32, *_, usize) -> i32),
