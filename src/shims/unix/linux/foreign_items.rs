@@ -9,11 +9,6 @@ use crate::shims::unix::foreign_items::EvalContextExt as _;
 use crate::shims::unix::*;
 use crate::*;
 
-// The documentation of glibc complains that the kernel never exposes
-// TASK_COMM_LEN through the headers, so it's assumed to always be 16 bytes
-// long including a null terminator.
-const TASK_COMM_LEN: u64 = 16;
-
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     fn emulate_foreign_item_inner(
@@ -28,48 +23,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // See `fn emulate_foreign_item_inner` in `shims/foreign_items.rs` for the general pattern.
 
         match link_name.as_str() {
-            // Threading
-            "pthread_setname_np" => {
-                let [thread, name] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(libc::pthread_t, *_) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let res = match ecx.pthread_setname_np_shared(
-                    Some(thread),
-                    name,
-                    TASK_COMM_LEN,
-                    /* truncate */ false,
-                )? {
-                    ThreadNameResult::Ok => Scalar::from_u32(0),
-                    ThreadNameResult::NameTooLong => ecx.eval_libc("ERANGE"),
-                };
-                ecx.write_scalar(res, dest)?;
-            }
-            "pthread_getname_np" => {
-                let [thread, name, len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(libc::pthread_t, *_, usize) -> i32),
-                    (link_name, abi, args),
-                )?;
-                // The function's behavior isn't portable between platforms.
-                // In case of glibc, the length of the output buffer must
-                // be not shorter than TASK_COMM_LEN.
-                let len = ecx.read_scalar(len)?;
-                let res = if len.to_target_usize(ecx)? >= TASK_COMM_LEN {
-                    match ecx.pthread_getname_np_shared(
-                        Some(thread),
-                        ecx.read_pointer(name)?,
-                        len,
-                        /* truncate*/ false,
-                    )? {
-                        ThreadNameResult::Ok => Scalar::from_u32(0),
-                        ThreadNameResult::NameTooLong => unreachable!(),
-                    }
-                } else {
-                    ecx.eval_libc("ERANGE")
-                };
-                ecx.write_scalar(res, dest)?;
-            }
-
             // Dynamically invoked syscalls
             "syscall" => {
                 syscall(ecx, link_name, abi, args, dest)?;
@@ -122,14 +75,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
             // Incomplete shims that we "stub out" just to get std to work.
             // These shims are enabled only when the caller is in the standard library.
-            "pthread_getattr_np" if ecx.frame_in_std() => {
-                let [_thread, attr] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(libc::pthread_t, *libc::pthread_attr_t) -> i32),
-                    (link_name, abi, args),
-                )?;
-                // The caller will `pthread_attr_destroy` this, so it needs to be initialized.
-                ecx.pthread_attr_init(attr, dest)?;
-            }
             "gnu_get_libc_version"
                 if ecx.frame_in_std()
                     && ecx.tcx.sess.target.env == rustc_target::spec::Env::Gnu =>
