@@ -1083,24 +1083,21 @@ fn test_mkdir() {
     assert!(path.metadata().unwrap().is_dir());
 
     // Creating the same directory again should fail since it already exists.
-    let err = errno_result(unsafe { libc::mkdir(cpath.as_ptr(), 0o777) }).unwrap_err();
-    assert_eq!(err.raw_os_error().unwrap(), libc::EEXIST);
+    errno_check_err!(unsafe { libc::mkdir(cpath.as_ptr(), 0o777) }, libc::EEXIST);
 
     // Creating a directory whose parent does not exist should fail.
     let missing_parent = utils::into_c_string(path.join("nonexistent").join("child"));
-    let err = errno_result(unsafe { libc::mkdir(missing_parent.as_ptr(), 0o777) }).unwrap_err();
-    assert_eq!(err.raw_os_error().unwrap(), libc::ENOENT);
+    errno_check_err!(unsafe { libc::mkdir(missing_parent.as_ptr(), 0o777) }, libc::ENOENT);
 
     // Creating a directory below a path that is actually a file should fail.
     let file_path = utils::prepare_with_content("miri_test_libc_mkdir_file.txt", b"hello");
     let bad_child = utils::into_c_string(file_path.join("child"));
     let err = errno_result(unsafe { libc::mkdir(bad_child.as_ptr(), 0o777) }).unwrap_err();
-
     if cfg!(miri) {
         // Miri error here is host-dependent (Windows returns ENOENT, the rest return ENOTDIR)
-        assert!(matches!(err.raw_os_error().unwrap(), libc::ENOENT | libc::ENOTDIR));
+        assert_os_err!(err, libc::ENOENT | libc::ENOTDIR);
     } else {
-        assert_eq!(err.raw_os_error().unwrap(), libc::ENOTDIR);
+        assert_os_err!(err, libc::ENOTDIR);
     }
 
     fs::remove_file(&file_path).unwrap();
@@ -1115,8 +1112,7 @@ fn test_rmdir() {
     // Removing a non-empty directory should fail.
     let child = path.join("child");
     fs::create_dir(&child).unwrap();
-    let err = errno_result(unsafe { libc::rmdir(cpath.as_ptr()) }).unwrap_err();
-    assert_eq!(err.raw_os_error().unwrap(), libc::ENOTEMPTY);
+    errno_check_err!(unsafe { libc::rmdir(cpath.as_ptr()) }, libc::ENOTEMPTY);
     fs::remove_dir(&child).unwrap();
 
     // Removing an empty directory should succeed.
@@ -1124,14 +1120,12 @@ fn test_rmdir() {
     assert!(!path.exists());
 
     // Removing it again should fail since it no longer exists.
-    let err = errno_result(unsafe { libc::rmdir(cpath.as_ptr()) }).unwrap_err();
-    assert_eq!(err.raw_os_error().unwrap(), libc::ENOENT);
+    errno_check_err!(unsafe { libc::rmdir(cpath.as_ptr()) }, libc::ENOENT);
 
     // Removing a regular file (instead of a directory) should fail.
     let file_path = utils::prepare_with_content("miri_test_libc_rmdir_file.txt", b"hello");
     let c_file_path = utils::into_c_string(&file_path);
-    let err = errno_result(unsafe { libc::rmdir(c_file_path.as_ptr()) }).unwrap_err();
-    assert_eq!(err.raw_os_error().unwrap(), libc::ENOTDIR);
+    errno_check_err!(unsafe { libc::rmdir(c_file_path.as_ptr()) }, libc::ENOTDIR);
     fs::remove_file(&file_path).unwrap();
 }
 
@@ -1144,18 +1138,16 @@ fn test_unlink() {
     assert!(!path.exists());
 
     // Unlinking it again should fail since it no longer exists.
-    let err = errno_result(unsafe { libc::unlink(cpath.as_ptr()) }).unwrap_err();
-    assert_eq!(err.raw_os_error().unwrap(), libc::ENOENT);
+    errno_check_err!(unsafe { libc::unlink(cpath.as_ptr()) }, libc::ENOENT);
 
     let dir_path = utils::prepare("miri_test_libc_unlink");
     fs::create_dir(&dir_path).unwrap();
     let c_dir_path = utils::into_c_string(&dir_path);
 
     // Unlinking a directory should fail since directories are removed using `rmdir`.
-    let err = errno_result(unsafe { libc::unlink(c_dir_path.as_ptr()) }).unwrap_err();
     // Linux `unlink` call sets errno to `EISDIR`,
     // while POSIX specifies `EPERM`, which macOS returns.
-    assert!(matches!(err.raw_os_error().unwrap(), libc::EISDIR | libc::EPERM));
+    errno_check_err!(unsafe { libc::unlink(c_dir_path.as_ptr()) }, libc::EISDIR | libc::EPERM);
     assert!(dir_path.exists());
     fs::remove_dir(&dir_path).unwrap();
 }
@@ -1198,13 +1190,14 @@ fn test_symlink() {
     }
 
     // Check error when link already exists.
-    let err =
-        errno_result(unsafe { libc::symlink(c_file_target.as_ptr(), c_file_target.as_ptr()) })
-            .unwrap_err();
-    assert_eq!(err.raw_os_error().unwrap(), libc::EEXIST);
-    let err = errno_result(unsafe { libc::symlink(c_dir_target.as_ptr(), c_dir_target.as_ptr()) })
-        .unwrap_err();
-    assert_eq!(err.raw_os_error().unwrap(), libc::EEXIST);
+    errno_check_err!(
+        unsafe { libc::symlink(c_file_target.as_ptr(), c_file_target.as_ptr()) },
+        libc::EEXIST
+    );
+    errno_check_err!(
+        unsafe { libc::symlink(c_dir_target.as_ptr(), c_dir_target.as_ptr()) },
+        libc::EEXIST
+    );
 
     fs::remove_file(&file_target).unwrap();
     fs::remove_dir(&dir_target).unwrap();
@@ -1253,13 +1246,9 @@ fn test_o_tmpfile_flag() {
     let dir_path = utils::prepare("miri_test_fs_dir");
     fs::create_dir(&dir_path).unwrap();
     // test that the `O_TMPFILE` custom flag gracefully errors instead of stopping execution
-    let err = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(libc::O_TMPFILE)
-        .open(dir_path)
-        .unwrap_err();
-    assert_eq!(err.raw_os_error().unwrap(), libc::EOPNOTSUPP);
+    let res =
+        fs::OpenOptions::new().read(true).write(true).custom_flags(libc::O_TMPFILE).open(dir_path);
+    assert_os_err!(res.unwrap_err(), libc::EOPNOTSUPP);
 }
 
 fn test_posix_mkstemp() {
@@ -1308,8 +1297,7 @@ fn test_posix_mkstemp() {
         let invalid_templates = vec!["foo", "barXX", "XXXXXXbaz", "whatXXXXXXever", "X"];
         for t in invalid_templates {
             let ptr = CString::new(t).unwrap().into_raw();
-            let err = errno_result(unsafe { libc::mkstemp(ptr) }).unwrap_err();
-            assert_eq!(err.raw_os_error().unwrap(), libc::EINVAL);
+            errno_check_err!(unsafe { libc::mkstemp(ptr) }, libc::EINVAL);
             // Take ownership back in Rust to not leak memory.
             drop(unsafe { CString::from_raw(ptr) });
         }
