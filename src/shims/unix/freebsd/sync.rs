@@ -28,6 +28,10 @@ pub struct UmtxTime {
 
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
+    declare_shim! {
+        name: _umtx_op,
+        sig: extern "C" fn(*_, i32, usize, *_, *_) -> i32,
+    }
     /// Implementation of the FreeBSD [`_umtx_op`](https://man.freebsd.org/cgi/man.cgi?query=_umtx_op&sektion=2&manpath=FreeBSD+14.2-RELEASE+and+Ports) syscall.
     /// This is used for futex operations on FreeBSD.
     ///
@@ -42,11 +46,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     /// Curently only the WAIT and WAKE operations are implemented.
     fn _umtx_op(
         &mut self,
-        obj: &OpTy<'tcx>,
-        op: &OpTy<'tcx>,
-        val: &OpTy<'tcx>,
-        uaddr: &OpTy<'tcx>,
-        uaddr2: &OpTy<'tcx>,
+        [obj, op, val, uaddr, uaddr2]: [&OpTy<'tcx>; 5],
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
