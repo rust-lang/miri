@@ -55,10 +55,38 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     MiriInterpCx::register_getentropy(tcx, shims);
     MiriInterpCx::register_getrandom(tcx, shims);
     // socket.rs
+    MiriInterpCx::register_socket(tcx, shims);
+    MiriInterpCx::register___xnet_socket(tcx, shims);
+    MiriInterpCx::register___xnet7_socket(tcx, shims);
+    MiriInterpCx::register_bind(tcx, shims);
+    MiriInterpCx::register___xnet_bind(tcx, shims);
+    MiriInterpCx::register_listen(tcx, shims);
     MiriInterpCx::register_accept(tcx, shims);
     MiriInterpCx::register_accept4(tcx, shims);
+    MiriInterpCx::register_connect(tcx, shims);
+    MiriInterpCx::register___xnet_connect(tcx, shims);
+    MiriInterpCx::register_send(tcx, shims);
+    MiriInterpCx::register_sendto(tcx, shims);
+    MiriInterpCx::register___xnet_sendto(tcx, shims);
     MiriInterpCx::register_sendmsg(tcx, shims);
     MiriInterpCx::register___xnet_sendmsg(tcx, shims);
+    MiriInterpCx::register_recv(tcx, shims);
+    MiriInterpCx::register_recvfrom(tcx, shims);
+    MiriInterpCx::register_setsockopt(tcx, shims);
+    MiriInterpCx::register_getsockopt(tcx, shims);
+    MiriInterpCx::register___xnet_getsockopt(tcx, shims);
+    MiriInterpCx::register_getsockname(tcx, shims);
+    MiriInterpCx::register_getpeername(tcx, shims);
+    MiriInterpCx::register_shutdown(tcx, shims);
+    // virtual_socket.rs
+    MiriInterpCx::register_socketpair(tcx, shims);
+    MiriInterpCx::register___xnet_socketpair(tcx, shims);
+    MiriInterpCx::register_pipe(tcx, shims);
+    MiriInterpCx::register_pipe2(tcx, shims);
+    // socket_address.rs
+    MiriInterpCx::register_getaddrinfo(tcx, shims);
+    MiriInterpCx::register___xnet_getaddrinfo(tcx, shims);
+    MiriInterpCx::register_freeaddrinfo(tcx, shims);
     // poll.rs
     MiriInterpCx::register_poll(tcx, shims);
     // eventfd.rs
