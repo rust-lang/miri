@@ -240,6 +240,17 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 )?;
                 ecx.posix_spawnattr_setflags(attr, flags, dest)?;
             }
+            "waitpid" => {
+                ecx.check_target_os(
+                    &[Os::Linux, Os::MacOs, Os::Illumos, Os::FreeBsd, Os::NetBsd],
+                    link_name,
+                )?;
+                let [pid, wstatus, options] = &ecx.check_shim_sig(
+                    shim_sig!(extern "C" fn(libc::pid_t, *i32, i32) -> libc::pid_t),
+                    (link_name, abi, args),
+                )?;
+                ecx.waitpid(pid, wstatus, options, dest)?;
+            }
             // Environment related shims
             "getenv" => {
                 let [name] = &ecx
