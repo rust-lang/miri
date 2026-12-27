@@ -19,6 +19,11 @@ use crate::shims::unix::*;
 use crate::shims::{FdTable, FileDescriptionRef};
 use crate::*;
 
+/// The maximum number of `iovec` entries that can be specified in a single `readv`/`writev` call.
+/// On UNIX systems supported by Miri (with the exception of Solaris) this value is set to 1024.
+/// The Solaris documentation does not specify a value.
+const IOV_MAX: u64 = 1024;
+
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum FlockOp {
     SharedLock { nonblocking: bool },
@@ -569,8 +574,9 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let offset =
             if let Some(offset) = offset { Some(ecx.read_int::<i64>(offset)?) } else { None };
 
-        let Ok(iovcnt) = u64::try_from(iovcnt) else {
-            return ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest);
+        let iovcnt = match u64::try_from(iovcnt) {
+            Ok(iovcnt) if iovcnt <= IOV_MAX => iovcnt,
+            _ => return ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest),
         };
 
         // Check that the FD exists.
@@ -679,9 +685,11 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let offset =
             if let Some(offset) = offset { Some(ecx.read_int::<i64>(offset)?) } else { None };
 
-        let Ok(iovcnt) = u64::try_from(iovcnt) else {
-            return ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest);
+        let iovcnt = match u64::try_from(iovcnt) {
+            Ok(iovcnt) if iovcnt <= IOV_MAX => iovcnt,
+            _ => return ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest),
         };
+
         let buffers = match ecx.read_iovec_array(iov, iovcnt)? {
             Ok(buffers_and_total_bytes) => buffers_and_total_bytes,
             Err(e) => return ecx.set_errno_and_return_neg1(e, dest),

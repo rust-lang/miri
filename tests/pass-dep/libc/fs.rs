@@ -2589,6 +2589,17 @@ fn test_readv() {
     let err = errno_result(unsafe { libc::readv(fd, iov.as_ptr(), -1) }).unwrap_err();
     assert_eq!(err.raw_os_error(), Some(libc::EINVAL));
 
+    // An `iovcnt` value greater than `IOV_MAX` is invalid.
+    let mut buf = [1u8; 1];
+    let iov = [libc::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: buf.len() }; 1025];
+    errno_check_err!(
+        unsafe { libc::readv(fd, iov.as_ptr(), iov.len() as libc::c_int) },
+        libc::EINVAL
+    );
+
+    // An `iovcnt` value equal to `IOV_MAX` is valid.
+    errno_result(unsafe { libc::readv(fd, iov.as_ptr(), (iov.len() - 1) as libc::c_int) }).unwrap();
+
     // The total length of the buffers must fit in `ssize_t`.
     // Since we do a deref check in `readv`, we can only really test this on 32bit targets.
     // Also 32bit Linux on 64bit hosts does not seem to check this either, so we only check in Miri.
@@ -2762,6 +2773,14 @@ fn test_writev() {
     let err = errno_result(unsafe { libc::writev(fd, iov.as_ptr(), -1) }).unwrap_err();
     assert_eq!(err.raw_os_error(), Some(libc::EINVAL));
 
+    // An `iovcnt` value greater than `IOV_MAX` is invalid.
+    let mut buf = [1u8; 1];
+    let iov = [libc::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: buf.len() }; 1025];
+    errno_check_err!(
+        unsafe { libc::writev(fd, iov.as_ptr(), iov.len() as libc::c_int) },
+        libc::EINVAL
+    );
+
     // The total length of the buffers must fit in `ssize_t`.
     // Also 32bit Linux on 64bit hosts does not seem to check this either, so we only check in Miri.
     if cfg!(miri) && cfg!(target_pointer_width = "32") {
@@ -2783,6 +2802,10 @@ fn test_writev() {
     // The failed writes must not have written anything.
     let pos = errno_result(unsafe { libc::lseek(fd, 0, libc::SEEK_CUR) }).unwrap();
     assert_eq!(pos as usize, bytes_written);
+
+    // An `iovcnt` value equal to `IOV_MAX` is valid.
+    errno_result(unsafe { libc::writev(fd, iov.as_ptr(), (iov.len() - 1) as libc::c_int) })
+        .unwrap();
 
     // Open the FD again in readonly mode and with an unadvanced pointer.
     let fd = errno_result(unsafe { libc::open(cpath.as_ptr(), libc::O_RDONLY) }).unwrap();
