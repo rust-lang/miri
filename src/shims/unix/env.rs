@@ -169,9 +169,22 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         }
     }
 
-    fn unsetenv(&mut self, name_op: &OpTy<'tcx>) -> InterpResult<'tcx, Scalar> {
+    declare_shim! {
+        name: unsetenv,
+        sig: extern "C" fn(*_) -> i32,
+    }
+    declare_shim! {
+        name: __unsetenv13,
+        sig: extern "C" fn(*_) -> i32,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::NetBsd),
+        call: |ecx, args, dest| ecx.unsetenv(args, dest),
+    }
+    fn unsetenv(
+        &mut self,
+        [name_op]: [&OpTy<'tcx>; 1],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
-        ecx.assert_target_os_is_unix("unsetenv");
 
         let name_ptr = ecx.read_pointer(name_op)?;
         let mut success = None;
@@ -186,10 +199,10 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 ecx.deallocate_ptr(var, None, MiriMemoryKind::Machine.into())?;
             }
             ecx.update_environ()?;
-            interp_ok(Scalar::from_i32(0))
+            ecx.write_int(0, dest)
         } else {
             // name argument is a null pointer, points to an empty string, or points to a string containing an '=' character.
-            ecx.set_errno_and_return_neg1_i32(LibcError("EINVAL"))
+            ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest)
         }
     }
 

@@ -20,7 +20,6 @@ mod freebsd;
 mod linux;
 mod linux_like;
 mod macos;
-mod netbsd;
 mod solarish;
 
 use rustc_middle::ty::TyCtxt;
@@ -138,6 +137,9 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     MiriInterpCx::register_epoll_create1(tcx, shims);
     MiriInterpCx::register_epoll_ctl(tcx, shims);
     MiriInterpCx::register_epoll_wait(tcx, shims);
+    // env.rs
+    MiriInterpCx::register_unsetenv(tcx, shims);
+    MiriInterpCx::register___unsetenv13(tcx, shims);
 
     if matches!(tcx.sess.target.os, Os::Linux | Os::Android) {
         linux_like::register_shims(tcx, shims);
@@ -148,7 +150,6 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
         Os::Linux => linux::register_shims(tcx, shims),
         Os::MacOs => macos::register_shims(tcx, shims),
         Os::Solaris | Os::Illumos => solarish::register_shims(tcx, shims),
-        Os::NetBsd => netbsd::register_shims(tcx, shims),
         _ => {}
     }
 }

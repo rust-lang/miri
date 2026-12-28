@@ -267,12 +267,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 let result = ecx.getenv(name)?;
                 ecx.write_pointer(result, dest)?;
             }
-            "unsetenv" => {
-                let [name] = &ecx
-                    .check_shim_sig(shim_sig!(extern "C" fn(*_) -> i32), (link_name, abi, args))?;
-                let result = ecx.unsetenv(name)?;
-                ecx.write_scalar(result, dest)?;
-            }
             "setenv" => {
                 let [name, value, overwrite] = &ecx.check_shim_sig(
                     shim_sig!(extern "C" fn(*_, *_, i32) -> i32),
@@ -1280,10 +1274,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                         ),
                     Os::Solaris | Os::Illumos =>
                         solarish::foreign_items::EvalContextExt::emulate_foreign_item_inner(
-                            ecx, link_name, abi, args, dest,
-                        ),
-                    Os::NetBsd =>
-                        netbsd::foreign_items::EvalContextExt::emulate_foreign_item_inner(
                             ecx, link_name, abi, args, dest,
                         ),
                     _ => interp_ok(EmulateItemResult::NotSupported),
