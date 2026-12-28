@@ -152,6 +152,37 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         ecx.write_scalar(Scalar::from_target_usize(len, ecx), dest)
     }
 
+    declare_shim! {
+        name: __errno,
+        sig: extern "C" fn() -> *_,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Android | Os::NetBsd),
+        call: |ecx, args, dest| ecx.errno(args, dest),
+    }
+    declare_shim! {
+        name: ___errno,
+        sig: extern "C" fn() -> *_,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Solaris | Os::Illumos),
+        call: |ecx, args, dest| ecx.errno(args, dest),
+    }
+    declare_shim! {
+        name: __errno_location,
+        sig: extern "C" fn() -> *_,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Linux),
+        call: |ecx, args, dest| ecx.errno(args, dest),
+    }
+    declare_shim! {
+        name: __error,
+        sig: extern "C" fn() -> *_,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::FreeBsd | Os::MacOs),
+        call: |ecx, args, dest| ecx.errno(args, dest),
+    }
+    fn errno(&mut self, []: [&OpTy<'tcx>; 0], dest: &MPlaceTy<'tcx>) -> InterpResult<'tcx> {
+        let ecx = self.eval_context_mut();
+
+        let errno_place = ecx.last_error_place()?;
+        ecx.write_scalar(errno_place.to_ref(ecx).to_scalar(), dest)
+    }
+
     fn emulate_foreign_item_inner(
         &mut self,
         link_name: Symbol,
@@ -1239,10 +1270,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             _ => {
                 let target_os = &ecx.tcx.sess.target.os;
                 return match target_os {
-                    Os::Android =>
-                        android::foreign_items::EvalContextExt::emulate_foreign_item_inner(
-                            ecx, link_name, abi, args, dest,
-                        ),
                     Os::Linux =>
                         linux::foreign_items::EvalContextExt::emulate_foreign_item_inner(
                             ecx, link_name, abi, args, dest,

@@ -24,14 +24,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 ecx.write_scalar(result, dest)?;
             }
 
-            // Miscellaneous
-            "__errno" => {
-                let [] =
-                    &ecx.check_shim_sig(shim_sig!(extern "C" fn() -> *_), (link_name, abi, args))?;
-                let errno_place = ecx.last_error_place()?;
-                ecx.write_scalar(errno_place.to_ref(ecx).to_scalar(), dest)?;
-            }
-
             _ => return interp_ok(EmulateItemResult::NotSupported),
         }
         interp_ok(EmulateItemResult::NeedsReturn)

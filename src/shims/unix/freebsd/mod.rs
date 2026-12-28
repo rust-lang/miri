@@ -19,7 +19,6 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     MiriInterpCx::register_cpuset_getaffinity(tcx, shims);
 
     // misc.rs
-    MiriInterpCx::register___error(tcx, shims);
     MiriInterpCx::register___xuname(tcx, shims);
     MiriInterpCx::register_sysctl(tcx, shims);
 

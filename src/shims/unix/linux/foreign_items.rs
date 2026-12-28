@@ -3,7 +3,6 @@ use rustc_span::Symbol;
 use rustc_target::callconv::FnAbi;
 
 use self::shims::unix::linux::mem::EvalContextExt as _;
-use self::shims::unix::linux_like::syscall::syscall;
 use crate::machine::{SIGRTMAX, SIGRTMIN};
 use crate::shims::unix::foreign_items::EvalContextExt as _;
 use crate::shims::unix::*;
@@ -23,11 +22,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // See `fn emulate_foreign_item_inner` in `shims/foreign_items.rs` for the general pattern.
 
         match link_name.as_str() {
-            // Dynamically invoked syscalls
-            "syscall" => {
-                syscall(ecx, link_name, abi, args, dest)?;
-            }
-
             // Miscellaneous
             "mmap64" => {
                 let [addr, length, prot, flags, fd, offset] = &ecx.check_shim_sig(
@@ -53,12 +47,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 )?;
                 let result = ecx.strerror_r(errnum, buf, buflen)?;
                 ecx.write_scalar(result, dest)?;
-            }
-            "__errno_location" => {
-                let [] =
-                    &ecx.check_shim_sig(shim_sig!(extern "C" fn() -> *_), (link_name, abi, args))?;
-                let errno_place = ecx.last_error_place()?;
-                ecx.write_scalar(errno_place.to_ref(ecx).to_scalar(), dest)?;
             }
             "__libc_current_sigrtmin" => {
                 let [] =

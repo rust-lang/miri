@@ -16,14 +16,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     ) -> InterpResult<'tcx, EmulateItemResult> {
         let ecx = self.eval_context_mut();
         match link_name.as_str() {
-            // Miscellaneous
-            "___errno" => {
-                let [] =
-                    &ecx.check_shim_sig(shim_sig!(extern "C" fn() -> *_), (link_name, abi, args))?;
-                let errno_place = ecx.last_error_place()?;
-                ecx.write_scalar(errno_place.to_ref(ecx).to_scalar(), dest)?;
-            }
-
             "stack_getbounds" => {
                 let [stack] = &ecx.check_shim_sig(
                     shim_sig!(extern "C" fn(*libc::stack_t) -> i32),

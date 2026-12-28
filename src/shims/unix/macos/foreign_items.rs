@@ -20,14 +20,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // See `fn emulate_foreign_item_inner` in `shims/foreign_items.rs` for the general pattern.
 
         match link_name.as_str() {
-            // errno
-            "__error" => {
-                let [] =
-                    &ecx.check_shim_sig(shim_sig!(extern "C" fn() -> *_), (link_name, abi, args))?;
-                let errno_place = ecx.last_error_place()?;
-                ecx.write_scalar(errno_place.to_ref(ecx).to_scalar(), dest)?;
-            }
-
             // File related shims
             "close$NOCANCEL" => {
                 let [fd] = &ecx

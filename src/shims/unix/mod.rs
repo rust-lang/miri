@@ -16,7 +16,6 @@ mod thread;
 mod udp_socket;
 mod virtual_socket;
 
-mod android;
 mod freebsd;
 mod linux;
 mod linux_like;
@@ -54,6 +53,10 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     MiriInterpCx::register_signal(tcx, shims);
     MiriInterpCx::register_getentropy(tcx, shims);
     MiriInterpCx::register_getrandom(tcx, shims);
+    MiriInterpCx::register___errno(tcx, shims);
+    MiriInterpCx::register____errno(tcx, shims);
+    MiriInterpCx::register___errno_location(tcx, shims);
+    MiriInterpCx::register___error(tcx, shims);
     // socket.rs
     MiriInterpCx::register_socket(tcx, shims);
     MiriInterpCx::register___xnet_socket(tcx, shims);
@@ -141,7 +144,6 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     }
 
     match tcx.sess.target.os {
-        Os::Android => android::register_shims(tcx, shims),
         Os::FreeBsd => freebsd::register_shims(tcx, shims),
         Os::Linux => linux::register_shims(tcx, shims),
         Os::MacOs => macos::register_shims(tcx, shims),

@@ -7,16 +7,6 @@ use crate::*;
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     declare_shim! {
-        name: __error,
-        sig: extern "C" fn() -> *_,
-    }
-    fn __error(&mut self, []: [&OpTy<'tcx>; 0], dest: &MPlaceTy<'tcx>) -> InterpResult<'tcx> {
-        let ecx = self.eval_context_mut();
-        let errno_place = ecx.last_error_place()?;
-        ecx.write_scalar(errno_place.to_ref(ecx).to_scalar(), dest)
-    }
-
-    declare_shim! {
         name: __xuname,
         sig: extern "C" fn(i32, *libc::utsname) -> i32,
     }
