@@ -17,9 +17,19 @@ use crate::{shim_sig, *};
 
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
+    declare_shim! {
+        name: sysconf,
+        sig: extern "C" fn(i32) -> isize,
+    }
+    declare_shim! {
+        name: __sysconf_xpg7,
+        sig: extern "C" fn(i32) -> isize,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Illumos | Os::Solaris),
+        call: |ecx, args, dest| ecx.sysconf(args, dest),
+    }
     // Querying system information
-    fn sysconf(&self, val: &OpTy<'tcx>) -> InterpResult<'tcx, Scalar> {
-        let ecx = self.eval_context_ref();
+    fn sysconf(&mut self, [val]: [&OpTy<'tcx>; 1], dest: &MPlaceTy<'tcx>) -> InterpResult<'tcx> {
+        let ecx = self.eval_context_mut();
 
         let name = ecx.read_scalar(val)?.to_i32()?;
         // FIXME: Which of these are POSIX, and which are GNU/Linux?
@@ -42,7 +52,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             let sysconf_name = ecx.eval_libc_i32(sysconf_name);
             if sysconf_name == name {
                 let value = Scalar::from_target_isize(value(ecx), ecx);
-                return interp_ok(value);
+                return ecx.write_scalar(value, dest);
             }
         }
         throw_unsup_format!("unimplemented sysconf name: {}", name)
@@ -327,14 +337,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                     (link_name, abi, args),
                 )?;
                 let result = ecx.uname(uname, None)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "sysconf" => {
-                let [val] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32) -> isize),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.sysconf(val)?;
                 ecx.write_scalar(result, dest)?;
             }
 
@@ -1258,10 +1260,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 return match target_os {
                     Os::MacOs =>
                         macos::foreign_items::EvalContextExt::emulate_foreign_item_inner(
-                            ecx, link_name, abi, args, dest,
-                        ),
-                    Os::Solaris | Os::Illumos =>
-                        solarish::foreign_items::EvalContextExt::emulate_foreign_item_inner(
                             ecx, link_name, abi, args, dest,
                         ),
                     _ => interp_ok(EmulateItemResult::NotSupported),

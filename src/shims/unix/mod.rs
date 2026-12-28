@@ -49,6 +49,8 @@ const HOSTNAME: &[u8] = b"Miri";
 
 pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     // foreign_items.rs
+    MiriInterpCx::register_sysconf(tcx, shims);
+    MiriInterpCx::register___sysconf_xpg7(tcx, shims);
     MiriInterpCx::register_strerror_r(tcx, shims);
     MiriInterpCx::register___xpg_strerror_r(tcx, shims);
     MiriInterpCx::register_signal(tcx, shims);
