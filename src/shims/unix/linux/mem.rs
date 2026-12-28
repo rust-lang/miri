@@ -3,17 +3,21 @@
 
 use rustc_abi::Size;
 
+use crate::shims::sig::Varargs;
 use crate::*;
 
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
+    declare_shim! {
+        name: mremap,
+        sig: extern "C" fn(*_, usize, usize, i32, ...) -> *_,
+    }
     fn mremap(
         &mut self,
-        old_address: &OpTy<'tcx>,
-        old_size: &OpTy<'tcx>,
-        new_size: &OpTy<'tcx>,
-        flags: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
+        [old_address, old_size, new_size, flags]: [&OpTy<'tcx>; 4],
+        _varargs: Varargs<'tcx, '_>,
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let old_address = ecx.read_pointer(old_address)?;
@@ -24,7 +28,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // old_address must be a multiple of the page size
         if !old_address.addr().bytes().is_multiple_of(ecx.machine.page_size) || new_size == 0 {
             ecx.set_last_error(LibcError("EINVAL"))?;
-            return interp_ok(ecx.eval_libc("MAP_FAILED"));
+            return ecx.write_scalar(ecx.eval_libc("MAP_FAILED"), dest);
         }
 
         if flags & ecx.eval_libc_i32("MREMAP_FIXED") != 0 {
@@ -38,7 +42,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         if flags & ecx.eval_libc_i32("MREMAP_MAYMOVE") == 0 {
             // We only support MREMAP_MAYMOVE, so not passing the flag is just a failure
             ecx.set_last_error(LibcError("EFAULT"))?;
-            return interp_ok(ecx.eval_libc("MAP_FAILED"));
+            return ecx.write_scalar(ecx.eval_libc("MAP_FAILED"), dest);
         }
 
         let align = ecx.machine.page_align();
@@ -51,6 +55,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             AllocInit::Zero,
         )?;
 
-        interp_ok(Scalar::from_pointer(ptr, ecx))
+        ecx.write_scalar(Scalar::from_pointer(ptr, ecx), dest)
     }
 }

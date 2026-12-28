@@ -49,6 +49,8 @@ const HOSTNAME: &[u8] = b"Miri";
 
 pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     // foreign_items.rs
+    MiriInterpCx::register_strerror_r(tcx, shims);
+    MiriInterpCx::register___xpg_strerror_r(tcx, shims);
     MiriInterpCx::register_signal(tcx, shims);
     MiriInterpCx::register_getentropy(tcx, shims);
     MiriInterpCx::register_getrandom(tcx, shims);
@@ -140,6 +142,9 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     // env.rs
     MiriInterpCx::register_unsetenv(tcx, shims);
     MiriInterpCx::register___unsetenv13(tcx, shims);
+    // mem.rs
+    MiriInterpCx::register_mmap(tcx, shims);
+    MiriInterpCx::register_mmap64(tcx, shims);
 
     if matches!(tcx.sess.target.os, Os::Linux | Os::Android) {
         linux_like::register_shims(tcx, shims);

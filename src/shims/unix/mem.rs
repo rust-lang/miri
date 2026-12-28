@@ -22,15 +22,21 @@ use crate::*;
 
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
+    declare_shim! {
+        name: mmap,
+        sig: extern "C" fn(*_, usize, i32, i32, i32, libc::off_t) -> *_,
+    }
+    declare_shim! {
+        name: mmap64,
+        sig: extern "C" fn(*_, usize, i32, i32, i32, libc::off64_t) -> *_,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Linux),
+        call: |ecx, args, dest| ecx.mmap(args, dest),
+    }
     fn mmap(
         &mut self,
-        addr: &OpTy<'tcx>,
-        length: &OpTy<'tcx>,
-        prot: &OpTy<'tcx>,
-        flags: &OpTy<'tcx>,
-        fd: &OpTy<'tcx>,
-        offset: i64,
-    ) -> InterpResult<'tcx, Scalar> {
+        [addr, length, prot, flags, fd, offset]: [&OpTy<'tcx>; 6],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         // We do not support MAP_FIXED, so the addr argument is always ignored (except for the MacOS hack)
@@ -39,6 +45,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let prot = ecx.read_scalar(prot)?.to_i32()?;
         let flags = ecx.read_scalar(flags)?.to_i32()?;
         let fd = ecx.read_scalar(fd)?.to_i32()?;
+        let offset = ecx.read_int::<i64>(offset)?;
 
         let map_private = ecx.eval_libc_i32("MAP_PRIVATE");
         let map_anonymous = ecx.eval_libc_i32("MAP_ANONYMOUS");
@@ -51,17 +58,18 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             && matches!(&ecx.tcx.sess.target.os, Os::MacOs | Os::Solaris | Os::Illumos)
             && (flags & map_fixed) != 0
         {
-            return interp_ok(Scalar::from_maybe_pointer(Pointer::without_provenance(addr), ecx));
+            let ptr = Pointer::without_provenance(addr);
+            return ecx.write_scalar(Scalar::from_maybe_pointer(ptr, ecx), dest);
         }
 
         // First, we do some basic argument validation as required by mmap
         if (flags & (map_private | map_shared)).count_ones() != 1 {
             ecx.set_last_error(LibcError("EINVAL"))?;
-            return interp_ok(ecx.eval_libc("MAP_FAILED"));
+            return ecx.write_scalar(ecx.eval_libc("MAP_FAILED"), dest);
         }
         if length == 0 {
             ecx.set_last_error(LibcError("EINVAL"))?;
-            return interp_ok(ecx.eval_libc("MAP_FAILED"));
+            return ecx.write_scalar(ecx.eval_libc("MAP_FAILED"), dest);
         }
 
         // Miri doesn't support MAP_FIXED.
@@ -96,7 +104,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let Some(map_length) = round_up_to_page_size(ecx, length) else {
             // This is just more memory than we can possibly allocate.
             ecx.set_last_error(LibcError("ENOMEM"))?;
-            return interp_ok(ecx.eval_libc("MAP_FAILED"));
+            return ecx.write_scalar(ecx.eval_libc("MAP_FAILED"), dest);
         };
 
         let ptr = ecx.allocate_ptr(
@@ -108,7 +116,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             mutability,
         )?;
 
-        interp_ok(Scalar::from_pointer(ptr, ecx))
+        ecx.write_scalar(Scalar::from_pointer(ptr, ecx), dest)
     }
 
     fn munmap(&mut self, addr: &OpTy<'tcx>, length: &OpTy<'tcx>) -> InterpResult<'tcx, Scalar> {

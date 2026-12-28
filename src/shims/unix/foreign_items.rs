@@ -48,12 +48,21 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         throw_unsup_format!("unimplemented sysconf name: {}", name)
     }
 
+    declare_shim! {
+        name: strerror_r,
+        sig: extern "C" fn(i32, *_, usize) -> i32,
+    }
+    declare_shim! {
+        name: __xpg_strerror_r,
+        sig: extern "C" fn(i32, *_, usize) -> i32,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Linux),
+        call: |ecx, args, dest| ecx.strerror_r(args, dest),
+    }
     fn strerror_r(
         &mut self,
-        errnum: &OpTy<'tcx>,
-        buf: &OpTy<'tcx>,
-        buflen: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
+        [errnum, buf, buflen]: [&OpTy<'tcx>; 3],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let errnum = ecx.read_scalar(errnum)?;
@@ -61,7 +70,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let buflen = ecx.read_target_usize(buflen)?;
 
         if errnum.to_i32()? < 0 {
-            return interp_ok(Scalar::from_i32(ecx.eval_libc_i32("EINVAL")));
+            return ecx.write_scalar(ecx.eval_libc("EINVAL"), dest);
         }
 
         let error = ecx.try_errnum_to_io_error(errnum)?;
@@ -71,9 +80,9 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         };
         let (complete, _) = ecx.write_os_str_to_c_str(OsStr::new(&formatted), buf, buflen)?;
         if complete {
-            interp_ok(Scalar::from_i32(0))
+            ecx.write_int(0, dest)
         } else {
-            interp_ok(Scalar::from_i32(ecx.eval_libc_i32("ERANGE")))
+            ecx.write_scalar(ecx.eval_libc("ERANGE"), dest)
         }
     }
 
@@ -608,15 +617,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 ecx.write_scalar(result, dest)?;
             }
 
-            "mmap" => {
-                let [addr, length, prot, flags, fd, offset] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*_, usize, i32, i32, i32, libc::off_t) -> *_),
-                    (link_name, abi, args),
-                )?;
-                let offset = ecx.read_int::<i64>(offset)?;
-                let ptr = ecx.mmap(addr, length, prot, flags, fd, offset)?;
-                ecx.write_scalar(ptr, dest)?;
-            }
             "munmap" => {
                 let [addr, length] = &ecx.check_shim_sig(
                     shim_sig!(extern "C" fn(*_, usize) -> i32),
@@ -1101,14 +1101,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 let result = ecx.isatty(fd)?;
                 ecx.write_scalar(result, dest)?;
             }
-            "strerror_r" => {
-                let [errnum, buf, buflen] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *_, usize) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.strerror_r(errnum, buf, buflen)?;
-                ecx.write_scalar(result, dest)?;
-            }
             "arc4random_buf" => {
                 // This function is non-standard but exists with the same signature and
                 // same behavior (eg never fails) on FreeBSD and Solaris/Illumos.
@@ -1264,10 +1256,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             _ => {
                 let target_os = &ecx.tcx.sess.target.os;
                 return match target_os {
-                    Os::Linux =>
-                        linux::foreign_items::EvalContextExt::emulate_foreign_item_inner(
-                            ecx, link_name, abi, args, dest,
-                        ),
                     Os::MacOs =>
                         macos::foreign_items::EvalContextExt::emulate_foreign_item_inner(
                             ecx, link_name, abi, args, dest,
