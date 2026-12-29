@@ -329,10 +329,60 @@ fn test_send_peek_recv() {
     let client_sockfd =
         unsafe { errno_result(libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0)).unwrap() };
 
+    net::connect_ipv4(client_sockfd, addr).unwrap();
+    let (peerfd, _) = net::accept_ipv4(server_sockfd).unwrap();
+
+    // Test that a recv with a zero length isn't a nop and would block
+    // when the read buffer is empty.
+    unsafe {
+        // Make socket non-blocking.
+        errno_check(libc::fcntl(client_sockfd, libc::F_SETFL, libc::O_NONBLOCK));
+
+        let err = errno_result(libc::recv(
+            client_sockfd,
+            ptr::without_provenance_mut(0x16),
+            /* len */ 0 as libc::size_t,
+            /* flags */ 0,
+        ))
+        .unwrap_err();
+        assert_os_err!(err, libc::EWOULDBLOCK);
+
+        // Make socket blocking again.
+        errno_check(libc::fcntl(client_sockfd, libc::F_SETFL, 0));
+    };
+
+    // A send with a zero length is a nop; there is no zero-sized TCP packet.
+    unsafe {
+        errno_result(libc::send(
+            peerfd,
+            ptr::without_provenance(0x16),
+            /* len */ 0 as libc::size_t,
+            /* flags */ 0,
+        ))
+        .unwrap()
+    };
+
+    // Since there is no zero-sized TCP packet, a recv with a zero length would block
+    // since the read buffer is still empty.
+    unsafe {
+        // Make socket non-blocking.
+        errno_check(libc::fcntl(client_sockfd, libc::F_SETFL, libc::O_NONBLOCK));
+
+        let err = errno_result(libc::recv(
+            client_sockfd,
+            ptr::without_provenance_mut(0x16),
+            /* len */ 0 as libc::size_t,
+            /* flags */ 0,
+        ))
+        .unwrap_err();
+        assert_os_err!(err, libc::EWOULDBLOCK);
+
+        // Make socket blocking again.
+        errno_check(libc::fcntl(client_sockfd, libc::F_SETFL, 0));
+    };
+
     // Spawn the server thread.
     let server_thread = thread::spawn(move || {
-        let (peerfd, _) = net::accept_ipv4(server_sockfd).unwrap();
-
         // Yield back to the main thread to ensure that the client
         // is blocked with receiving until the server sent some data.
         yield_now();
@@ -348,8 +398,6 @@ fn test_send_peek_recv() {
             .unwrap()
         };
     });
-
-    net::connect_ipv4(client_sockfd, addr).unwrap();
 
     let mut buffer = [0; TEST_BYTES.len()];
     let bytes_read = unsafe {
@@ -382,6 +430,36 @@ fn test_send_peek_recv() {
     assert_eq!(&buffer, TEST_BYTES);
 
     server_thread.join().unwrap();
+
+    // We set the socket to non-blocking so we can fill it all the way up.
+    errno_check(unsafe { libc::fcntl(client_sockfd, libc::F_SETFL, libc::O_NONBLOCK) });
+
+    let buffer = [1u8; 32_000];
+    // We fill up the write buffer of the socket and then attempt to send again.
+    loop {
+        let result = unsafe {
+            errno_result(libc::write(client_sockfd, buffer.as_ptr().cast(), buffer.len()))
+        };
+        match result {
+            Ok(_) => { /* continue to fill up buffer */ }
+            // When we get an EAGAIN/EWOULDBLOCK we know the buffer is full.
+            Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+            Err(err) => panic!("unexpected error whilst filling up buffer: {err}"),
+        }
+    }
+
+    // A send with a zero length is a nop and doesn't block despite
+    // the write buffer being full.
+    let bytes_sent = unsafe {
+        errno_result(libc::send(
+            client_sockfd,
+            ptr::without_provenance(0x16),
+            /* len */ 0,
+            /* flags */ 0,
+        ))
+        .unwrap()
+    };
+    assert_eq!(bytes_sent, 0);
 }
 
 /// Test writing bytes into a connected stream and then reading them
@@ -393,22 +471,86 @@ fn test_write_read() {
     let client_sockfd =
         unsafe { errno_result(libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0)).unwrap() };
 
+    net::connect_ipv4(client_sockfd, addr).unwrap();
+    let (peerfd, _) = net::accept_ipv4(server_sockfd).unwrap();
+
+    // A read with a zero length is be a nop and doesn't block despite
+    // the read buffer being empty.
+    unsafe {
+        errno_result(libc::read(
+            client_sockfd,
+            ptr::without_provenance_mut(0x16),
+            /* len */ 0 as libc::size_t,
+        ))
+        .unwrap()
+    };
+
+    // A write with a zero length is a nop; there is no zero-sized TCP packet.
+    let bytes_written = unsafe {
+        errno_result(libc::write(
+            peerfd,
+            ptr::without_provenance(0x16),
+            /* len */ 0 as libc::size_t,
+        ))
+        .unwrap()
+    };
+    assert_eq!(bytes_written, 0);
+
+    // Since there is no zero-sized TCP packet, read with a non-zero length would block
+    // since the read buffer is still empty.
+    unsafe {
+        // Make socket non-blocking.
+        errno_check(libc::fcntl(client_sockfd, libc::F_SETFL, libc::O_NONBLOCK));
+
+        let err = errno_result(libc::read(
+            client_sockfd,
+            ptr::without_provenance_mut(0x16),
+            /* len */ 5 as libc::size_t,
+        ))
+        .unwrap_err();
+        assert_os_err!(err, libc::EWOULDBLOCK);
+
+        // Make socket blocking again.
+        errno_check(libc::fcntl(client_sockfd, libc::F_SETFL, 0));
+    };
+
     // Spawn the server thread.
     let server_thread = thread::spawn(move || {
-        let (peerfd, _) = net::accept_ipv4(server_sockfd).unwrap();
-
         // Write some bytes into the stream.
         libc_utils::write_all(peerfd, TEST_BYTES).unwrap();
         // Make sure the other side sees an EOF.
-        errno_check(unsafe { libc::close(peerfd) });
+        errno_check(unsafe { libc::shutdown(peerfd, libc::SHUT_WR) });
     });
-
-    net::connect_ipv4(client_sockfd, addr).unwrap();
 
     let data = libc_utils::read_to_end(client_sockfd).unwrap();
     assert_eq!(&data, TEST_BYTES);
 
     server_thread.join().unwrap();
+
+    // We set the socket to non-blocking so we can fill it all the way up.
+    errno_check(unsafe { libc::fcntl(client_sockfd, libc::F_SETFL, libc::O_NONBLOCK) });
+
+    let buffer = [1u8; 32_000];
+    // We fill up the write buffer of the socket and then attempt to write again.
+    loop {
+        let result = unsafe {
+            errno_result(libc::write(client_sockfd, buffer.as_ptr().cast(), buffer.len()))
+        };
+        match result {
+            Ok(_) => { /* continue to fill up buffer */ }
+            // When we get an EAGAIN/EWOULDBLOCK we know the buffer is full.
+            Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+            Err(err) => panic!("unexpected error whilst filling up buffer: {err}"),
+        }
+    }
+
+    // A write with a zero length is a nop and doesn't block despite
+    // the write buffer being full.
+    let bytes_written = unsafe {
+        errno_result(libc::write(client_sockfd, ptr::without_provenance(0x16), /* len */ 0))
+            .unwrap()
+    };
+    assert_eq!(bytes_written, 0);
 }
 
 /// Test receiving data from a TCP socket using `recvfrom`.
