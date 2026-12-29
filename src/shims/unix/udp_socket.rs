@@ -109,6 +109,11 @@ impl FileDescription for UdpSocket {
         ecx: &mut MiriInterpCx<'tcx>,
         finish: DynMachineCallback<'tcx, Result<u64, IoError>>,
     ) -> InterpResult<'tcx> {
+        if len == 0 {
+            // reads (but not recv!) with len 0 are NOPs.
+            return finish.call(ecx, Ok(0));
+        }
+
         self.recv(
             communicate_allowed,
             ptr,

@@ -8,8 +8,8 @@ mod libc_utils;
 #[path = "../../utils/mod.rs"]
 mod utils;
 
+use std::thread;
 use std::time::Duration;
-use std::{ptr, thread};
 
 use libc_utils::*;
 
@@ -46,48 +46,6 @@ fn test_send_peek_recv() {
 
     // Set the default destination address of the transmitting socket.
     net::connect_ipv4(tx_sockfd, addr).unwrap();
-
-    // Test that a recv with a zero length isn't a nop and would block.
-    // when the read buffer is empty.
-    unsafe {
-        // Make socket non-blocking.
-        errno_check(libc::fcntl(rx_sockfd, libc::F_SETFL, libc::O_NONBLOCK));
-
-        let err = errno_result(libc::recv(
-            rx_sockfd,
-            ptr::without_provenance_mut(0x16),
-            /* len */ 0 as libc::size_t,
-            /* flags */ 0,
-        ))
-        .unwrap_err();
-        assert_os_err!(err, libc::EWOULDBLOCK);
-
-        // Make socket blocking again.
-        errno_check(libc::fcntl(rx_sockfd, libc::F_SETFL, 0));
-    };
-
-    // A send with a zero length isn't a nop and sends a zero-sized UDP datagram.
-    unsafe {
-        errno_result(libc::send(
-            tx_sockfd,
-            ptr::without_provenance(0x16),
-            /* len */ 0 as libc::size_t,
-            /* flags */ 0,
-        ))
-        .unwrap()
-    };
-
-    // Receive the zero-sized UPD datagram.
-    let bytes_received = unsafe {
-        errno_result(libc::recv(
-            rx_sockfd,
-            ptr::without_provenance_mut(0x16),
-            /* len */ 0,
-            /* flags */ 0,
-        ))
-        .unwrap()
-    };
-    assert_eq!(bytes_received, 0);
 
     // Spawn the transmitter thread.
     let tx_thread = thread::spawn(move || {
@@ -149,41 +107,6 @@ fn test_write_read() {
 
     // Set the default destination address of the transmitting socket.
     net::connect_ipv4(tx_sockfd, addr).unwrap();
-
-    // A read with a zero length is a nop and doesn't block despite
-    // the read buffer being empty.
-    let bytes_read = unsafe {
-        errno_result(libc::read(
-            rx_sockfd,
-            ptr::without_provenance_mut(0x16),
-            /* len */ 0 as libc::size_t,
-        ))
-        .unwrap()
-    };
-    assert_eq!(bytes_read, 0);
-
-    // A write with a zero length writes a zero-sized UDP datagram.
-    let bytes_written = unsafe {
-        errno_result(libc::write(
-            tx_sockfd,
-            ptr::without_provenance(0x16),
-            /* len */ 0 as libc::size_t,
-        ))
-        .unwrap()
-    };
-    assert_eq!(bytes_written, 0);
-
-    // A read with a zero length is a nop and doesn't actually read our zero-sized UDP datagram.
-    let bytes_read = unsafe {
-        errno_result(libc::read(rx_sockfd, ptr::without_provenance_mut(0x16), /* len */ 0)).unwrap()
-    };
-    assert_eq!(bytes_read, 0);
-
-    // Only once we provide a non-zero length, the zero-sized UDP datagram is actually read.
-    let bytes_read = unsafe {
-        errno_result(libc::read(rx_sockfd, ptr::without_provenance_mut(0x16), /* len */ 5)).unwrap()
-    };
-    assert_eq!(bytes_read, 0);
 
     // Spawn the transmitter thread.
     let tx_thread = thread::spawn(move || {

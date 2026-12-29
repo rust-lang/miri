@@ -6,8 +6,8 @@
 mod libc_utils;
 
 use std::io::ErrorKind;
-use std::thread;
 use std::time::Duration;
+use std::{ptr, thread};
 
 use libc_utils::*;
 
@@ -133,6 +133,21 @@ fn test_send_recv_nonblock() {
 
     // Change client socket to be non-blocking.
     unsafe { errno_check(libc::fcntl(sock1fd, libc::F_SETFL, libc::O_NONBLOCK)) };
+
+    // 0-length `recv` would block.
+    let res = errno_result(unsafe {
+        libc::recv(
+            sock1fd,
+            ptr::without_provenance_mut(0x16),
+            /* len */ 0 as libc::size_t,
+            /* flags */ 0,
+        )
+    });
+    if cfg!(target_os = "macos") {
+        assert_eq!(res.unwrap(), 0);
+    } else {
+        assert_os_err!(res.unwrap_err(), libc::EWOULDBLOCK);
+    }
 
     // Spawn the "server" thread. The main thread is the "client" thread.
     let server_thread = thread::spawn(move || {
@@ -346,6 +361,11 @@ fn test_write_read_nonblock() {
 
     // Change client socket to be non-blocking.
     unsafe { errno_check(libc::fcntl(sock1fd, libc::F_SETFL, libc::O_NONBLOCK)) };
+
+    // 0-length `read` is a NOP
+    errno_check(unsafe {
+        libc::read(sock1fd, ptr::without_provenance_mut(0x16), /* len */ 0 as libc::size_t)
+    });
 
     // Spawn the "server" thread. The main thread is the "client" thread.
     let server_thread = thread::spawn(move || {
