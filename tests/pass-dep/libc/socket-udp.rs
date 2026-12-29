@@ -3,6 +3,7 @@
 //@run-native
 
 #[path = "../../utils/libc.rs"]
+#[macro_use]
 mod libc_utils;
 #[path = "../../utils/mod.rs"]
 mod utils;
@@ -26,6 +27,7 @@ fn yield_now() {
 
 fn main() {
     test_send_peek_recv();
+    test_write_read();
 
     test_getsockname_ipv4_connect();
 
@@ -91,6 +93,40 @@ fn test_send_peek_recv() {
         .unwrap()
     } as usize;
     assert_eq!(bytes_received as usize, TEST_BYTES.len());
+    assert_eq!(&buffer, TEST_BYTES);
+
+    tx_thread.join().unwrap();
+}
+
+/// Test writing bytes into a transmitting UDP socket and then reading
+/// them from the receiving UDP socket.
+fn test_write_read() {
+    let (rx_sockfd, addr) = net::make_local_ipv4(libc::SOCK_DGRAM).unwrap();
+    let tx_sockfd =
+        unsafe { errno_result(libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0)).unwrap() };
+
+    // Set the default destination address of the transmitting socket.
+    net::connect_ipv4(tx_sockfd, addr).unwrap();
+
+    // Spawn the transmitter thread.
+    let tx_thread = thread::spawn(move || {
+        // Yield back to the main thread to ensure that the receiver
+        // is blocked on the sender.
+        yield_now();
+
+        // Write the bytes into the stream.
+        let bytes_written = unsafe {
+            errno_result(libc::write(tx_sockfd, TEST_BYTES.as_ptr().cast(), TEST_BYTES.len()))
+                .unwrap()
+        };
+        assert_eq!(bytes_written as usize, TEST_BYTES.len());
+    });
+
+    let mut buffer = [0; TEST_BYTES.len()];
+    let bytes_read = unsafe {
+        errno_result(libc::read(rx_sockfd, buffer.as_mut_ptr().cast(), buffer.len())).unwrap()
+    } as usize;
+    assert_eq!(bytes_read as usize, TEST_BYTES.len());
     assert_eq!(&buffer, TEST_BYTES);
 
     tx_thread.join().unwrap();

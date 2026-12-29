@@ -121,12 +121,10 @@ fn test_file() {
 
     // Writing to a file opened for reading should error (and not stop interpretation). This
     // produces EBADF on Unix but std does not categorize the error so we don't check for details.
-    let err = file.write(&[0]).unwrap_err();
+    let err = file.write(&[]).unwrap_err();
     if cfg!(windows) {
         assert_eq!(err.kind(), ErrorKind::PermissionDenied);
     }
-    // However, writing 0 bytes can succeed or fail.
-    let _ignore = file.write(&[]);
 
     // Test calling File::create on an existing file, since that uses a different code path
     File::create(&path).unwrap();

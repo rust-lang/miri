@@ -247,6 +247,11 @@ impl FileDescription for TcpSocket {
         ecx: &mut MiriInterpCx<'tcx>,
         finish: DynMachineCallback<'tcx, Result<u64, IoError>>,
     ) -> InterpResult<'tcx> {
+        if len == 0 {
+            // reads (but not recv!) with len 0 are NOPs.
+            return finish.call(ecx, Ok(0));
+        }
+
         self.recv(
             communicate_allowed,
             ptr,
@@ -684,6 +689,11 @@ impl UnixSocketFileDescription for TcpSocket {
     ) -> InterpResult<'tcx> {
         assert!(communicate_allowed, "cannot have `TcpSocket` with isolation enabled!");
 
+        if len == 0 {
+            // 0-byte sends are NOPs and do not block.
+            return finish.call(ecx, Ok(0));
+        }
+
         let is_non_block = is_non_block || self.is_non_block.get();
         let deadline = socket_action_deadline(ecx, is_non_block, self.write_timeout.get());
 
@@ -731,6 +741,11 @@ impl UnixSocketFileDescription for TcpSocket {
         finish: DynMachineCallback<'tcx, Result<(u64, Option<SocketAddr>), IoError>>,
     ) -> InterpResult<'tcx> {
         assert!(communicate_allowed, "cannot have `TcpSocket` with isolation enabled!");
+
+        if matches!(ecx.tcx.sess.target.os, Os::MacOs | Os::FreeBsd) && len == 0 {
+            // On BSD, 0-length receive does not seem to ever block.
+            return finish.call(ecx, Ok((0, None)));
+        }
 
         let is_non_block = is_non_block || self.is_non_block.get();
         let deadline = socket_action_deadline(ecx, is_non_block, self.read_timeout.get());

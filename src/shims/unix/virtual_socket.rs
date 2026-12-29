@@ -144,6 +144,11 @@ impl FileDescription for VirtualSocket {
         ecx: &mut MiriInterpCx<'tcx>,
         finish: DynMachineCallback<'tcx, Result<u64, IoError>>,
     ) -> InterpResult<'tcx> {
+        // Always succeed on read size 0.
+        if len == 0 {
+            return finish.call(ecx, Ok(0));
+        }
+
         ecx.virtual_socket_read(self, ptr, len, /* is_non_block */ false, finish)
     }
 
@@ -430,16 +435,16 @@ trait EvalContextPrivExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
-        // Always succeed on read size 0.
-        if len == 0 {
-            return finish.call(ecx, Ok(0));
-        }
-
         let Some(readbuf) = &socket.readbuf else {
             // FIXME: This should return EBADF, but there's no nice way to do that as there's no
             // corresponding ErrorKind variant.
             throw_unsup_format!("reading from the write end of a pipe")
         };
+
+        if matches!(ecx.tcx.sess.target.os, Os::MacOs) && len == 0 {
+            // macOS makes 0-length reads always succeed, even if the buffer is empty.
+            return finish.call(ecx, Ok(0));
+        }
 
         if readbuf.borrow_mut().buf.is_empty() {
             if socket.peer_fd().upgrade().is_none() {

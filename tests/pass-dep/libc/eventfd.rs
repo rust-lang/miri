@@ -10,6 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 #[path = "../../utils/libc.rs"]
+#[macro_use]
 mod libc_utils;
 use libc_utils::*;
 
@@ -81,6 +82,10 @@ fn test_read_write() {
     // Write u64::MAX should fail.
     let err = eventfd::write_val(fd, u64::MAX).unwrap_err();
     assert_eq!(err.raw_os_error(), Some(libc::EINVAL));
+
+    // `read`/`write` with 0 length should fail with EINVAL.
+    errno_check_err!(unsafe { libc::read(fd, buf.as_mut_ptr().cast(), 0) }, libc::EINVAL);
+    errno_check_err!(unsafe { libc::write(fd, buf.as_ptr().cast(), 0) }, libc::EINVAL);
 }
 
 fn test_race() {

@@ -99,14 +99,11 @@ fn main() {
     test_cloexec();
     #[cfg(target_os = "linux")]
     test_statx();
-    #[cfg(target_os = "linux")]
-    test_statx_on_empty_path();
 
     test_pread::<libc::off_t>(libc::pread);
     #[cfg(any(target_os = "linux", target_os = "android"))]
     test_pread::<libc::off64_t>(libc::pread64);
     test_readv();
-    test_readv_empty_bufs();
     #[cfg(not(target_os = "solaris"))]
     test_preadv();
 
@@ -114,7 +111,6 @@ fn main() {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     test_pwrite::<libc::off64_t>(libc::pwrite64);
     test_writev();
-    test_writev_empty_bufs();
     #[cfg(not(target_os = "solaris"))]
     test_pwritev();
 
@@ -374,10 +370,8 @@ fn test_statx() {
     errno_check(unsafe { libc::close(dirfd) });
 
     fs::remove_file(&path).unwrap();
-}
 
-#[cfg(target_os = "linux")]
-fn test_statx_on_empty_path() {
+    // ## Test with empty path.
     let bytes = b"hello";
     let path = utils::prepare_with_content("miri_test_libc_statx_fd.txt", bytes);
     let file = File::open(&path).unwrap();
@@ -817,13 +811,16 @@ fn test_create_read_write() {
     let read_err = libc_utils::read_to_end(fd).unwrap_err(); // cannot read from WRONLY
     assert_eq!(read_err.raw_os_error().unwrap(), libc::EBADF, "unexpected errno: {read_err}");
     libc_utils::write_all(fd, content).unwrap();
+    errno_check(unsafe { libc::write(fd, ptr::null_mut(), 0) }); // NOP
     errno_check(unsafe { libc::close(fd) });
 
     let fd = errno_result(unsafe { libc::open(cpath.as_ptr(), libc::O_RDONLY) }).unwrap();
-    let write_err = libc_utils::write_all(fd, content).unwrap_err();
-    assert_eq!(write_err.raw_os_error().unwrap(), libc::EBADF, "unexpected errno: {write_err}");
+    errno_check(unsafe { libc::read(fd, ptr::null_mut(), 0) }); // does not indicate EOF!
+    assert_os_err!(libc_utils::write_all(fd, content).unwrap_err(), libc::EBADF);
+    errno_check_err!(unsafe { libc::write(fd, ptr::null(), 0) }, libc::EBADF);
     let data = libc_utils::read_to_end(fd).unwrap();
     assert_eq!(*content, *data);
+    errno_check(unsafe { libc::read(fd, ptr::null_mut(), 0) }); // works at EOF
     errno_check(unsafe { libc::close(fd) });
 
     // We can also create with RDONLY.
@@ -2607,19 +2604,16 @@ fn test_readv() {
             .unwrap_err();
         assert_eq!(err.raw_os_error(), Some(libc::EINVAL));
     }
-}
 
-/// Test that vectored reads without any buffers return zero.
-fn test_readv_empty_bufs() {
-    if cfg!(all(not(miri), target_vendor = "apple")) {
-        // native macOS returns an error here :shrug:
-        return;
+    // Test empty buffer case. Native macOS returns an error here :shrug:
+    if cfg!(any(miri, not(target_vendor = "apple"))) {
+        let path = utils::prepare_with_content("miri-pass-libc-readv-empty-bufs.txt", &[1u8, 2, 3]);
+        let cpath = utils::into_c_string(path);
+        let fd = errno_result(unsafe { libc::open(cpath.as_ptr(), libc::O_RDONLY) }).unwrap();
+        unsafe {
+            assert_eq!(errno_result(libc::readv(fd, ptr::null::<libc::iovec>(), 0)).unwrap(), 0)
+        };
     }
-
-    let path = utils::prepare_with_content("miri-pass-libc-readv-empty-bufs.txt", &[1u8, 2, 3]);
-    let cpath = utils::into_c_string(path);
-    let fd = errno_result(unsafe { libc::open(cpath.as_ptr(), libc::O_RDONLY) }).unwrap();
-    unsafe { assert_eq!(errno_result(libc::readv(fd, ptr::null::<libc::iovec>(), 0)).unwrap(), 0) };
 }
 
 /// Test vectored reads with multiple buffers and a byte offset.
@@ -2799,21 +2793,17 @@ fn test_writev() {
     };
 
     assert_eq!(&write_buffer[0..bytes_written], &read_buffer[0..bytes_written]);
-}
 
-/// Test that vectored writes without any buffers return zero.
-fn test_writev_empty_bufs() {
-    if cfg!(all(not(miri), target_vendor = "apple")) {
-        // native macOS returns an error here :shrug:
-        return;
+    // Test empty buffer case. Native macOS returns an error here :shrug:
+    if cfg!(any(miri, not(target_vendor = "apple"))) {
+        let path =
+            utils::prepare_with_content("miri-pass-libc-writev-empty-bufs.txt", &[1u8, 2, 3]);
+        let cpath = utils::into_c_string(path);
+        let fd = errno_result(unsafe { libc::open(cpath.as_ptr(), libc::O_WRONLY) }).unwrap();
+        unsafe {
+            assert_eq!(errno_result(libc::writev(fd, ptr::null::<libc::iovec>(), 0)).unwrap(), 0)
+        };
     }
-
-    let path = utils::prepare_with_content("miri-pass-libc-writev-empty-bufs.txt", &[1u8, 2, 3]);
-    let cpath = utils::into_c_string(path);
-    let fd = errno_result(unsafe { libc::open(cpath.as_ptr(), libc::O_WRONLY) }).unwrap();
-    unsafe {
-        assert_eq!(errno_result(libc::writev(fd, ptr::null::<libc::iovec>(), 0)).unwrap(), 0)
-    };
 }
 
 /// Test vectored writes with multiple buffers and a byte offset.

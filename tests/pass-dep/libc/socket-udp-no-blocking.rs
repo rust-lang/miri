@@ -7,6 +7,7 @@
 //@[other_host] ignore-host: macos freebsd
 
 #[path = "../../utils/libc.rs"]
+#[macro_use]
 mod libc_utils;
 
 use std::io::ErrorKind;
@@ -50,6 +51,43 @@ fn test_send_peek_recv_nonblock() {
 
     // Set the default destination address of the transmitting socket.
     net::connect_ipv4(tx_sockfd, addr).unwrap();
+
+    // BSDs have very strange behavior here, we are not trying to match that.
+    if !cfg!(any(bsd_host, target_os = "freebsd", target_vendor = "apple")) {
+        // Test that a recv with a zero length isn't a nop and would block
+        // when the read buffer is empty.
+        let res = errno_result(unsafe {
+            libc::recv(
+                rx_sockfd,
+                ptr::without_provenance_mut(0x16),
+                /* len */ 0 as libc::size_t,
+                /* flags */ 0,
+            )
+        });
+        assert_os_err!(res.unwrap_err(), libc::EWOULDBLOCK);
+
+        // A send with a zero length isn't a nop and sends a zero-sized UDP datagram. (except on macOS)
+        unsafe {
+            errno_check(libc::send(
+                tx_sockfd,
+                ptr::without_provenance(0x16),
+                /* len */ 0 as libc::size_t,
+                /* flags */ 0,
+            ))
+        };
+
+        // Receive the zero-sized UDP datagram.
+        let mut buf = [0u8; 5];
+        let res = unsafe {
+            errno_result(libc::recv(
+                rx_sockfd,
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                /* flags */ 0,
+            ))
+        };
+        assert_eq!(res.unwrap(), 0);
+    }
 
     let mut buffer = [0; TEST_BYTES.len()];
 
@@ -101,6 +139,27 @@ fn test_send_peek_recv_nonblock() {
     };
     assert_eq!(bytes_received as usize, TEST_BYTES.len());
     assert_eq!(&buffer, TEST_BYTES);
+
+    // Write it again to test 0-len receives.
+    let bytes_sent = unsafe {
+        errno_result(libc::send(tx_sockfd, TEST_BYTES.as_ptr().cast(), TEST_BYTES.len(), 0))
+            .unwrap()
+    };
+    assert_eq!(bytes_sent as usize, TEST_BYTES.len());
+    let res = errno_result(unsafe {
+        libc::recv(
+            rx_sockfd,
+            ptr::without_provenance_mut(0x16),
+            /* len */ 0 as libc::size_t,
+            /* flags */ 0,
+        )
+    });
+    assert_eq!(res.unwrap(), 0);
+    // This has removed the packet from the queue.
+    errno_check_err!(
+        unsafe { libc::recv(rx_sockfd, buffer.as_mut_ptr().cast(), buffer.len(), 0) },
+        libc::EWOULDBLOCK
+    );
 }
 
 #[cfg(any(
@@ -175,6 +234,46 @@ fn test_write_read_nonblock() {
 
     // Set the default destination address of the transmitting socket.
     net::connect_ipv4(tx_sockfd, addr).unwrap();
+
+    // BSDs have very strange behavior here, we are not trying to match that.
+    if !cfg!(any(bsd_host, target_os = "freebsd", target_vendor = "apple")) {
+        // A read with a zero length is a nop and doesn't block despite
+        // the read buffer being empty.
+        let bytes_read = unsafe {
+            errno_result(libc::read(
+                rx_sockfd,
+                ptr::without_provenance_mut(0x16),
+                /* len */ 0 as libc::size_t,
+            ))
+            .unwrap()
+        };
+        assert_eq!(bytes_read, 0);
+
+        // A write with a zero length writes a zero-sized UDP datagram.
+        let bytes_written = unsafe {
+            errno_result(libc::write(
+                tx_sockfd,
+                ptr::without_provenance(0x16),
+                /* len */ 0 as libc::size_t,
+            ))
+            .unwrap()
+        };
+        assert_eq!(bytes_written, 0);
+
+        // A read with a zero length is a nop and doesn't actually read our zero-sized UDP datagram.
+        let bytes_read = unsafe {
+            errno_result(libc::read(rx_sockfd, ptr::without_provenance_mut(0x16), /* len */ 0))
+                .unwrap()
+        };
+        assert_eq!(bytes_read, 0);
+
+        // Only once we provide a non-zero length, the zero-sized UDP datagram is actually read.
+        let mut buf = [0u8; 5];
+        let bytes_read = unsafe {
+            errno_result(libc::read(rx_sockfd, buf.as_mut_ptr().cast(), buf.len())).unwrap()
+        };
+        assert_eq!(bytes_read, 0);
+    }
 
     let mut buffer = [0; TEST_BYTES.len()];
 
