@@ -257,7 +257,7 @@ fn miri_config(
                 Run::post_test_action(
                     &Run {
                         exit_code: 0,
-                        output_conflict_handling: Some(|path, output, errors, config| {
+                        output_conflict_handling: Some(|path, output, errors, config, kind| {
                             let ignore_output = config
                                 .comments()
                                 .any(|r| r.custom.contains_key("run-native-ignore-output"));
@@ -273,7 +273,7 @@ fn miri_config(
                             assert_eq!(path.extension().unwrap().to_str(), Some("run"));
                             let path = path.with_extension(extension);
 
-                            ui_test::error_on_output_conflict(&path, output, errors, config)
+                            ui_test::error_on_output_conflict(&path, output, errors, config, kind)
                         }),
                     },
                     config,
