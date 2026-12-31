@@ -1,5 +1,8 @@
 //@compile-flags: -Zmiri-disable-isolation
 //@run-native
+// This test's runtime explodes if the GC interval is set to 1 (which we do in CI), so we
+// override it internally back to the default frequency.
+//@compile-flags: -Zmiri-provenance-gc=10000
 
 #![feature(io_error_more)]
 #![feature(io_error_uncategorized)]
