@@ -1,4 +1,5 @@
 #![allow(clippy::let_and_return)]
+use std::any::Any;
 use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -138,22 +139,28 @@ fn miri_config(
     };
 
     // Register custom comments.
+    #[derive(Default, Debug, Copy, Clone)]
+    struct RunNativeFlag {
+        ignore_output: bool,
+    }
+    impl Flag for RunNativeFlag {
+        fn clone_inner(&self) -> Box<dyn Flag> {
+            Box::new(*self)
+        }
+        fn must_be_unique(&self) -> bool {
+            true
+        }
+    }
     if matches!(mode, Mode::Pass { .. }) {
         config.custom_comments.insert("run-native", |parser, args, span| {
-            let mut ignore_output = false;
+            let mut flag = RunNativeFlag::default();
             for arg in args.split_whitespace() {
                 match arg {
-                    "ignore-output" => ignore_output = true,
+                    "ignore-output" => flag.ignore_output = true,
                     _ => parser.error(span.clone(), format!("invalid flag on `run-native`: {arg}")),
                 }
             }
-            // Remember this data. We use the presence/absence of keys in the map to communicate
-            // with later passes, since there is apparently no way to get custom data out of
-            // that map again.
-            parser.set_custom_once("run-native", (), span.clone());
-            if ignore_output {
-                parser.set_custom_once("run-native-ignore-output", (), span);
-            }
+            parser.set_custom_once("run-native", flag, span.clone());
         });
     }
 
@@ -258,9 +265,16 @@ fn miri_config(
                     &Run {
                         exit_code: 0,
                         output_conflict_handling: Some(|path, output, errors, config, kind| {
-                            let ignore_output = config
-                                .comments()
-                                .any(|r| r.custom.contains_key("run-native-ignore-output"));
+                            let ignore_output = config.comments().any(|r| {
+                                r.custom.get("run-native").is_some_and(|flags| {
+                                    flags.iter().any(|flag| {
+                                        (&**flag as &dyn Any)
+                                            .downcast_ref::<RunNativeFlag>()
+                                            .unwrap()
+                                            .ignore_output
+                                    })
+                                })
+                            });
                             if ignore_output {
                                 return;
                             }
