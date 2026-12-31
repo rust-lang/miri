@@ -978,6 +978,8 @@ impl UnixSocketFileDescription for TcpSocket {
         // The Linux kernel also sets EPOLLIN when the read end of a socket is closed:
         // <https://github.com/torvalds/linux/blob/HEAD/net/ipv4/tcp.c#L584-L588>
         readiness.readable |= matches!(how, Shutdown::Read | Shutdown::Both);
+        // Similarly, EPOLLOUT gets set when the write end is closed.
+        readiness.writable |= matches!(how, Shutdown::Write | Shutdown::Both);
 
         drop(readiness);
 
