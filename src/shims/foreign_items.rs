@@ -67,8 +67,8 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         }
 
         // FIXME: Once everything is migrated to `declare_shim!`, we probably
-        // want to invoke this only for `ShimmedSymbol::Function` as static data
-        // should not rely on readiness being up-to-date.
+        // want to invoke this only for `ShimmedSymbol::Function` as calling exported
+        // symbols within the program should not have to do this.
         if ecx.machine.communicate() {
             // When isolation is disabled we need to check for new host I/O events before
             // running any shimmed function. This is needed to ensure that the shim we
