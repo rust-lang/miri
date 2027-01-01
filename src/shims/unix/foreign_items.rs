@@ -1,5 +1,4 @@
 use std::ffi::OsStr;
-use std::time::Duration;
 use std::{iter, str};
 
 use rustc_abi::Size;
@@ -161,16 +160,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx, EmulateItemResult> {
         let ecx = self.eval_context_mut();
-
-        if ecx.machine.communicate() {
-            // When isolation is disabled we need to check for new host I/O events before
-            // running any shimmed function. This is needed to ensure that the shim we
-            // execute has up-to-date information about host readiness (as reflected
-            // e.g. by epoll) even if the current thread never yields.
-
-            // Perform a non-blocking poll for newly available I/O events from the OS.
-            ecx.poll_and_unblock(Some(Duration::ZERO))?;
-        }
 
         // See `fn emulate_foreign_item_inner` in `shims/foreign_items.rs` for the general pattern.
         match link_name.as_str() {
@@ -551,153 +540,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                     (link_name, abi, args),
                 )?;
                 ecx.mkfifo(path, mode, dest)?;
-            }
-
-            // Sockets and pipes
-            "socketpair" => {
-                let [domain, type_, protocol, sv] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, i32, i32, *i32) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.socketpair(domain, type_, protocol, sv)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "pipe" => {
-                let [pipefd] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*i32) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.pipe2(pipefd, /*flags*/ None)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "pipe2" => {
-                // Currently this function does not exist on all Unixes, e.g. on macOS.
-                ecx.check_target_os(
-                    &[Os::Linux, Os::Android, Os::FreeBsd, Os::Solaris, Os::Illumos],
-                    link_name,
-                )?;
-
-                let [pipefd, flags] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*i32, i32) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.pipe2(pipefd, Some(flags))?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "socket" => {
-                let [domain, type_, protocol] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, i32, i32) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.socket(domain, type_, protocol)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "bind" => {
-                let [socket, address, address_len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *libc::sockaddr, libc::socklen_t) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.bind(socket, address, address_len)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "listen" => {
-                let [socket, backlog] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, i32) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.listen(socket, backlog)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "connect" => {
-                let [socket, address, address_len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *libc::sockaddr, libc::socklen_t) -> i32),
-                    (link_name, abi, args),
-                )?;
-                ecx.connect(socket, address, address_len, dest)?;
-            }
-            "send" => {
-                let [socket, buffer, length, flags] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *_, libc::size_t, i32) -> libc::ssize_t),
-                    (link_name, abi, args),
-                )?;
-                ecx.send(socket, buffer, length, flags, /* dest_addr */ None, dest)?;
-            }
-            "sendto" => {
-                let [socket, buffer, length, flags, dest_addr, dest_addr_len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *_, libc::size_t, i32, *libc::sockaddr, libc::socklen_t) -> libc::ssize_t),
-                    (link_name, abi, args),
-                )?;
-                ecx.send(socket, buffer, length, flags, Some((dest_addr, dest_addr_len)), dest)?;
-            }
-            "recv" => {
-                let [socket, buffer, length, flags] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *_, libc::size_t, i32) -> libc::ssize_t),
-                    (link_name, abi, args),
-                )?;
-                ecx.recv(socket, buffer, length, flags, /* dest_addr */ None, dest)?;
-            }
-            "recvfrom" => {
-                let [socket, buffer, length, flags, dest_addr, dest_addr_len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *_, libc::size_t, i32, *libc::sockaddr, *libc::socklen_t) -> libc::ssize_t),
-                    (link_name, abi, args),
-                )?;
-                ecx.recv(socket, buffer, length, flags, Some((dest_addr, dest_addr_len)), dest)?;
-            }
-            "setsockopt" => {
-                let [socket, level, option_name, option_value, option_len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, i32, i32, *_, libc::socklen_t) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result =
-                    ecx.setsockopt(socket, level, option_name, option_value, option_len)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "getsockopt" => {
-                let [socket, level, option_name, option_value, option_len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, i32, i32, *_, *libc::socklen_t) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result =
-                    ecx.getsockopt(socket, level, option_name, option_value, option_len)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "getsockname" => {
-                let [socket, address, address_len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *libc::sockaddr, *libc::socklen_t) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.getsockname(socket, address, address_len)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "getpeername" => {
-                let [socket, address, address_len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *libc::sockaddr, *libc::socklen_t) -> i32),
-                    (link_name, abi, args),
-                )?;
-                ecx.getpeername(socket, address, address_len, dest)?;
-            }
-            "shutdown" => {
-                let [sockfd, how] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, i32) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.shutdown(sockfd, how)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "getaddrinfo" => {
-                let [node, service, hints, res] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*_, *_, *libc::addrinfo, **libc::addrinfo) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.getaddrinfo(node, service, hints, res)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "freeaddrinfo" => {
-                let [res] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*libc::addrinfo) -> ()),
-                    (link_name, abi, args),
-                )?;
-                ecx.freeaddrinfo(res)?;
             }
 
             // Time

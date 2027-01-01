@@ -3,7 +3,6 @@ use rustc_span::Symbol;
 use rustc_target::callconv::FnAbi;
 
 use crate::shims::unix::foreign_items::EvalContextExt as _;
-use crate::shims::unix::*;
 use crate::*;
 
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
@@ -17,65 +16,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     ) -> InterpResult<'tcx, EmulateItemResult> {
         let ecx = self.eval_context_mut();
         match link_name.as_str() {
-            // Sockets and pipes
-            "__xnet_socketpair" => {
-                let [domain, type_, protocol, sv] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, i32, i32, *i32) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.socketpair(domain, type_, protocol, sv)?;
-                ecx.write_scalar(result, dest)?;
-            }
-
-            // Network sockets
-            "__xnet_socket" | "__xnet7_socket" => {
-                let [domain, type_, protocol] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, i32, i32) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.socket(domain, type_, protocol)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "__xnet_bind" => {
-                let [socket, address, address_len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *libc::sockaddr, libc::socklen_t) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.bind(socket, address, address_len)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "__xnet_connect" => {
-                let [socket, address, address_len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *libc::sockaddr, libc::socklen_t) -> i32),
-                    (link_name, abi, args),
-                )?;
-                ecx.connect(socket, address, address_len, dest)?;
-            }
-            "__xnet_sendto" => {
-                let [socket, buffer, length, flags, dest_addr, dest_addr_len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *_, libc::size_t, i32, *libc::sockaddr, libc::socklen_t) -> libc::ssize_t),
-                    (link_name, abi, args),
-                )?;
-                ecx.send(socket, buffer, length, flags, Some((dest_addr, dest_addr_len)), dest)?;
-            }
-            "__xnet_getaddrinfo" => {
-                let [node, service, hints, res] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*_, *_, *libc::addrinfo, **libc::addrinfo) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.getaddrinfo(node, service, hints, res)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "__xnet_getsockopt" => {
-                let [socket, level, option_name, option_value, option_len] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, i32, i32, *_, *libc::socklen_t) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result =
-                    ecx.getsockopt(socket, level, option_name, option_value, option_len)?;
-                ecx.write_scalar(result, dest)?;
-            }
-
             // Miscellaneous
             "___errno" => {
                 let [] =

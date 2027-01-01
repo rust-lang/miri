@@ -7,13 +7,21 @@ use crate::*;
 
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
+    declare_shim! {
+        name: getaddrinfo,
+        sig: extern "C" fn(*_, *_, *libc::addrinfo, **libc::addrinfo) -> i32,
+    }
+    declare_shim! {
+        name: __xnet_getaddrinfo,
+        sig: extern "C" fn(*_, *_, *libc::addrinfo, **libc::addrinfo) -> i32,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Solaris | Os::Illumos),
+        call: |ecx, args, dest| ecx.getaddrinfo(args, dest),
+    }
     fn getaddrinfo(
         &mut self,
-        node: &OpTy<'tcx>,
-        service: &OpTy<'tcx>,
-        hints: &OpTy<'tcx>,
-        res: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
+        [node, service, hints, res]: [&OpTy<'tcx>; 4],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let node_ptr = ecx.read_pointer(node)?;
@@ -101,17 +109,25 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 // The actual error is emitted as part of a warning diagnostic.
                 ecx.emit_diagnostic(NonHaltingDiagnostic::SocketAddressResolution { error: e });
                 ecx.set_last_error(LibcError("EPROTO"))?;
-                return interp_ok(ecx.eval_libc("EAI_SYSTEM"));
+                return ecx.write_scalar(ecx.eval_libc("EAI_SYSTEM"), dest);
             }
         };
 
         let res_ptr = ecx.allocate_address_infos(socket_addrs)?;
 
         ecx.write_pointer(res_ptr, &res_place)?;
-        interp_ok(Scalar::from_i32(0))
+        ecx.write_int(0, dest)
     }
 
-    fn freeaddrinfo(&mut self, res: &OpTy<'tcx>) -> InterpResult<'tcx> {
+    declare_shim! {
+        name: freeaddrinfo,
+        sig: extern "C" fn(*libc::addrinfo) -> (),
+    }
+    fn freeaddrinfo(
+        &mut self,
+        [res]: [&OpTy<'tcx>; 1],
+        _dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
         let addrinfo_place = ecx.deref_pointer(res)?;
         ecx.free_address_infos(&addrinfo_place)

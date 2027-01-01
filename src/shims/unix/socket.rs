@@ -5,7 +5,7 @@ use std::time::Duration;
 use rustc_abi::Size;
 use rustc_target::spec::Os;
 
-use crate::helpers::Flags;
+use crate::helpers::{Flags, OptionExt};
 use crate::shims::files::{FdNum, FileDescriptorFlags};
 use crate::shims::unix::UnixFileDescription;
 use crate::shims::unix::fd::EvalContextExt as _;
@@ -221,14 +221,29 @@ pub trait UnixSocketFileDescription: UnixFileDescription {
 
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
+    declare_shim! {
+        name: socket,
+        sig: extern "C" fn(i32, i32, i32) -> i32,
+    }
+    declare_shim! {
+        name: __xnet_socket,
+        sig: extern "C" fn(i32, i32, i32) -> i32,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Solaris | Os::Illumos),
+        call: |ecx, args, dest| ecx.socket(args, dest),
+    }
+    declare_shim! {
+        name: __xnet7_socket,
+        sig: extern "C" fn(i32, i32, i32) -> i32,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Solaris | Os::Illumos),
+        call: |ecx, args, dest| ecx.socket(args, dest),
+    }
     /// For more information on the arguments see the socket manpage:
     /// <https://linux.die.net/man/2/socket>
     fn socket(
         &mut self,
-        domain: &OpTy<'tcx>,
-        type_: &OpTy<'tcx>,
-        protocol: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
+        [domain, type_, protocol]: [&OpTy<'tcx>; 3],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let domain = ecx.read_scalar(domain)?.to_i32()?;
@@ -238,7 +253,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // Reject if isolation is enabled
         if let IsolatedOp::Reject(reject_with) = ecx.machine.isolated_op {
             ecx.reject_in_isolation("`socket`", reject_with)?;
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EACCES"));
+            return ecx.set_errno_and_return_neg1(LibcError("EACCES"), dest);
         }
 
         let mut is_non_block = false;
@@ -295,44 +310,61 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         };
         let fd = match fd_result {
             Ok(fd) => fd,
-            Err(e) => return ecx.set_errno_and_return_neg1_i32(e),
+            Err(e) => return ecx.set_errno_and_return_neg1(e, dest),
         };
         let Some(fd_num) = ecx.machine.fds.insert(fd, FileDescriptorFlags { is_cloexec }) else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EMFILE"));
+            return ecx.set_errno_and_return_neg1(LibcError("EMFILE"), dest);
         };
-        interp_ok(Scalar::from_i32(fd_num))
+        ecx.write_int(fd_num, dest)
     }
 
+    declare_shim! {
+        name: bind,
+        sig: extern "C" fn(i32, *libc::sockaddr, libc::socklen_t) -> i32,
+    }
+    declare_shim! {
+        name: __xnet_bind,
+        sig: extern "C" fn(i32, *libc::sockaddr, libc::socklen_t) -> i32,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Solaris | Os::Illumos),
+        call: |ecx, args, dest| ecx.bind(args, dest),
+    }
     fn bind(
         &mut self,
-        socket: &OpTy<'tcx>,
-        address: &OpTy<'tcx>,
-        address_len: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
+        [socket, address, address_len]: [&OpTy<'tcx>; 3],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let socket = ecx.read_scalar(socket)?.to_i32()?;
         let address = match ecx.read_socket_address(address, address_len, "bind")? {
             Ok(addr) => addr,
-            Err(e) => return ecx.set_errno_and_return_neg1_i32(e),
+            Err(e) => return ecx.set_errno_and_return_neg1(e, dest),
         };
 
         // Get the file handle
         let Some(fd) = ecx.machine.fds.get(socket) else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EBADF"));
+            return ecx.set_errno_and_return_neg1(LibcError("EBADF"), dest);
         };
 
         let Some(socket) = fd.as_unix().as_socket() else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("ENOTSOCK"));
+            return ecx.set_errno_and_return_neg1(LibcError("ENOTSOCK"), dest);
         };
 
         match socket.bind(ecx.machine.communicate(), address, ecx)? {
-            Ok(_) => interp_ok(Scalar::from_i32(0)),
-            Err(e) => ecx.set_errno_and_return_neg1_i32(e),
+            Ok(_) => ecx.write_int(0, dest),
+            Err(e) => ecx.set_errno_and_return_neg1(e, dest),
         }
     }
 
-    fn listen(&mut self, socket: &OpTy<'tcx>, backlog: &OpTy<'tcx>) -> InterpResult<'tcx, Scalar> {
+    declare_shim! {
+        name: listen,
+        sig: extern "C" fn(i32, i32) -> i32,
+    }
+    fn listen(
+        &mut self,
+        [socket, backlog]: [&OpTy<'tcx>; 2],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let socket = ecx.read_scalar(socket)?.to_i32()?;
@@ -340,16 +372,16 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
         // Get the file handle
         let Some(fd) = ecx.machine.fds.get(socket) else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EBADF"));
+            return ecx.set_errno_and_return_neg1(LibcError("EBADF"), dest);
         };
 
         let Some(socket) = fd.as_unix().as_socket() else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("ENOTSOCK"));
+            return ecx.set_errno_and_return_neg1(LibcError("ENOTSOCK"), dest);
         };
 
         match socket.listen(ecx.machine.communicate(), backlog, ecx)? {
-            Ok(_) => interp_ok(Scalar::from_i32(0)),
-            Err(e) => ecx.set_errno_and_return_neg1_i32(e),
+            Ok(_) => ecx.write_int(0, dest),
+            Err(e) => ecx.set_errno_and_return_neg1(e, dest),
         }
     }
 
@@ -418,12 +450,19 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         )
     }
 
+    declare_shim! {
+        name: connect,
+        sig: extern "C" fn(i32, *libc::sockaddr, libc::socklen_t) -> i32,
+    }
+    declare_shim! {
+        name: __xnet_connect,
+        sig: extern "C" fn(i32, *libc::sockaddr, libc::socklen_t) -> i32,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Solaris | Os::Illumos),
+        call: |ecx, args, dest| ecx.connect(args, dest),
+    }
     fn connect(
         &mut self,
-        socket: &OpTy<'tcx>,
-        address: &OpTy<'tcx>,
-        address_len: &OpTy<'tcx>,
-        // Location where the output scalar is written to.
+        [socket, address, address_len]: [&OpTy<'tcx>; 3],
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
@@ -459,14 +498,26 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         )
     }
 
+    declare_shim! {
+        name: send,
+        sig: extern "C" fn(i32, *_, libc::size_t, i32) -> libc::ssize_t,
+        call: |ecx, args, dest| ecx.send(args, /* dest_addr */ None, dest),
+    }
+    declare_shim! {
+        name: sendto,
+        sig: extern "C" fn(i32, *_, libc::size_t, i32, *libc::sockaddr, libc::socklen_t) -> libc::ssize_t,
+        call: |ecx, [args @ .., dest_addr, dest_addr_len], dest| ecx.send(args, Some((dest_addr, dest_addr_len)), dest),
+    }
+    declare_shim! {
+        name: __xnet_sendto,
+        sig: extern "C" fn(i32, *_, libc::size_t, i32, *libc::sockaddr, libc::socklen_t) -> libc::ssize_t,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Solaris | Os::Illumos),
+        call: |ecx, [args @ .., dest_addr, dest_addr_len], dest| ecx.send(args, Some((dest_addr, dest_addr_len)), dest),
+    }
     fn send(
         &mut self,
-        socket: &OpTy<'tcx>,
-        buffer: &OpTy<'tcx>,
-        length: &OpTy<'tcx>,
-        flags: &OpTy<'tcx>,
+        [socket, buffer, length, flags]: [&OpTy<'tcx>; 4],
         dest_addr: Option<(&OpTy<'tcx>, &OpTy<'tcx>)>,
-        // Location where the output scalar is written to.
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
@@ -595,14 +646,20 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         })
     }
 
+    declare_shim! {
+        name: recv,
+        sig: extern "C" fn(i32, *_, libc::size_t, i32) -> libc::ssize_t,
+        call: |ecx, args, dest| ecx.recv(args, /* dest_addr */ None, dest),
+    }
+    declare_shim! {
+        name: recvfrom,
+        sig: extern "C" fn(i32, *_, libc::size_t, i32, *libc::sockaddr, *libc::socklen_t) -> libc::ssize_t,
+        call: |ecx, [args @ .., dest_addr, dest_addr_len], dest| ecx.recv(args, Some((dest_addr, dest_addr_len)), dest),
+    }
     fn recv(
         &mut self,
-        socket: &OpTy<'tcx>,
-        buffer: &OpTy<'tcx>,
-        length: &OpTy<'tcx>,
-        flags: &OpTy<'tcx>,
+        [socket, buffer, length, flags]: [&OpTy<'tcx>; 4],
         dest_addr: Option<(&OpTy<'tcx>, &OpTy<'tcx>)>,
-        // Location where the output scalar is written to.
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
@@ -611,11 +668,9 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let buffer_ptr = ecx.read_pointer(buffer)?;
         let length = ecx.read_target_usize(length)?;
         let flags = ecx.read_scalar(flags)?.to_i32()?;
-
-        let dest_addr = match dest_addr {
-            Some((addr, addr_len)) => Some((ecx.read_pointer(addr)?, ecx.deref_pointer(addr_len)?)),
-            None => None,
-        };
+        let dest_addr = dest_addr.try_map(|(addr, addr_len)| {
+            interp_ok((ecx.read_pointer(addr)?, ecx.deref_pointer(addr_len)?))
+        })?;
 
         // Get the file handle
         let Some(fd) = ecx.machine.fds.get(socket) else {
@@ -683,14 +738,15 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         )
     }
 
+    declare_shim! {
+        name: setsockopt,
+        sig: extern "C" fn(i32, i32, i32, *_, libc::socklen_t) -> i32,
+    }
     fn setsockopt(
         &mut self,
-        socket: &OpTy<'tcx>,
-        level: &OpTy<'tcx>,
-        option_name: &OpTy<'tcx>,
-        option_value: &OpTy<'tcx>,
-        option_len: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
+        [socket, level, option_name, option_value, option_len]: [&OpTy<'tcx>; 5],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let socket = ecx.read_scalar(socket)?.to_i32()?;
@@ -698,7 +754,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let option_name = ecx.read_scalar(option_name)?.to_i32()?;
         let option_value_ptr = ecx.read_pointer(option_value)?;
         let Ok(option_len) = u64::try_from(ecx.read_int::<i128>(option_len)?) else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EINVAL"));
+            return ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest);
         };
 
         // Check that the buffer has (at least) the given size.
@@ -710,28 +766,35 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
         // Get the file handle
         let Some(fd) = ecx.machine.fds.get(socket) else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EBADF"));
+            return ecx.set_errno_and_return_neg1(LibcError("EBADF"), dest);
         };
 
         let Some(socket) = fd.as_unix().as_socket() else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("ENOTSOCK"));
+            return ecx.set_errno_and_return_neg1(LibcError("ENOTSOCK"), dest);
         };
 
         let result = socket.setsockopt(level, option_name, option_value_ptr, option_len, ecx)?;
         match result {
-            Ok(_) => interp_ok(Scalar::from_i32(0)),
-            Err(e) => ecx.set_errno_and_return_neg1_i32(e),
+            Ok(_) => ecx.write_int(0, dest),
+            Err(e) => ecx.set_errno_and_return_neg1(e, dest),
         }
     }
 
+    declare_shim! {
+        name: getsockopt,
+        sig: extern "C" fn(i32, i32, i32, *_, *libc::socklen_t) -> i32,
+    }
+    declare_shim! {
+        name: __xnet_getsockopt,
+        sig: extern "C" fn(i32, i32, i32, *_, *libc::socklen_t) -> i32,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::Solaris | Os::Illumos),
+        call: |ecx, args, dest| ecx.getsockopt(args, dest),
+    }
     fn getsockopt(
         &mut self,
-        socket: &OpTy<'tcx>,
-        level: &OpTy<'tcx>,
-        option_name: &OpTy<'tcx>,
-        option_value: &OpTy<'tcx>,
-        option_len_ptr: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
+        [socket, level, option_name, option_value, option_len_ptr]: [&OpTy<'tcx>; 5],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let socket = ecx.read_scalar(socket)?.to_i32()?;
@@ -747,21 +810,21 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
         // Get the file handle
         let Some(fd) = ecx.machine.fds.get(socket) else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EBADF"));
+            return ecx.set_errno_and_return_neg1(LibcError("EBADF"), dest);
         };
 
         let Some(socket) = fd.as_unix().as_socket() else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("ENOTSOCK"));
+            return ecx.set_errno_and_return_neg1(LibcError("ENOTSOCK"), dest);
         };
 
         if ecx.ptr_is_null(option_value_ptr)? || ecx.ptr_is_null(option_len_place.ptr())? {
             // This socket option returns a value and thus we need to return EFAULT
             // when either the value or the length pointers are null pointers.
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EFAULT"));
+            return ecx.set_errno_and_return_neg1(LibcError("EFAULT"), dest);
         }
 
         let Ok(option_len) = u64::try_from(ecx.read_int::<i128>(&option_len_place)?) else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EINVAL"));
+            return ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest);
         };
 
         // Check that the buffer has (at least) the given size.
@@ -775,7 +838,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // to a large enough buffer, in which case we have to truncate.
         let value_mplace = match socket.getsockopt(level, option_name, ecx)? {
             Ok(value_mplace) => value_mplace,
-            Err(e) => return ecx.set_errno_and_return_neg1_i32(e),
+            Err(e) => return ecx.set_errno_and_return_neg1(e, dest),
         };
 
         // Ensure that the alignment of the user-provided output buffer matches the alignment
@@ -802,15 +865,18 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // of the value before truncation.
         ecx.write_int(output_value_len.bytes(), &option_len_place)?;
 
-        interp_ok(Scalar::from_i32(0))
+        ecx.write_int(0, dest)
     }
 
+    declare_shim! {
+        name: getsockname,
+        sig: extern "C" fn(i32, *libc::sockaddr, *libc::socklen_t) -> i32,
+    }
     fn getsockname(
         &mut self,
-        socket: &OpTy<'tcx>,
-        address: &OpTy<'tcx>,
-        address_len: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
+        [socket, address, address_len]: [&OpTy<'tcx>; 3],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let socket = ecx.read_scalar(socket)?.to_i32()?;
@@ -819,28 +885,29 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
         // Get the file handle
         let Some(fd) = ecx.machine.fds.get(socket) else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EBADF"));
+            return ecx.set_errno_and_return_neg1(LibcError("EBADF"), dest);
         };
 
         let Some(socket) = fd.as_unix().as_socket() else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("ENOTSOCK"));
+            return ecx.set_errno_and_return_neg1(LibcError("ENOTSOCK"), dest);
         };
 
         let address = match socket.getsockname(ecx.machine.communicate(), ecx)? {
             Ok(address) => address,
-            Err(e) => return ecx.set_errno_and_return_neg1_i32(e),
+            Err(e) => return ecx.set_errno_and_return_neg1(e, dest),
         };
 
-        ecx.write_socket_address(Some(&address), address_ptr, &address_len_place)
-            .map(|()| Scalar::from_i32(0))
+        ecx.write_socket_address(Some(&address), address_ptr, &address_len_place)?;
+        ecx.write_int(0, dest)
     }
 
+    declare_shim! {
+        name: getpeername,
+        sig: extern "C" fn(i32, *libc::sockaddr, *libc::socklen_t) -> i32,
+    }
     fn getpeername(
         &mut self,
-        socket: &OpTy<'tcx>,
-        address: &OpTy<'tcx>,
-        address_len: &OpTy<'tcx>,
-        // Location where the output scalar is written to.
+        [socket, address, address_len]: [&OpTy<'tcx>; 3],
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
@@ -885,7 +952,15 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         )
     }
 
-    fn shutdown(&mut self, socket: &OpTy<'tcx>, how: &OpTy<'tcx>) -> InterpResult<'tcx, Scalar> {
+    declare_shim! {
+        name: shutdown,
+        sig: extern "C" fn(i32, i32) -> i32,
+    }
+    fn shutdown(
+        &mut self,
+        [socket, how]: [&OpTy<'tcx>; 2],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let socket = ecx.read_scalar(socket)?.to_i32()?;
@@ -893,11 +968,11 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
         // Get the file handle
         let Some(fd) = ecx.machine.fds.get(socket) else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EBADF"));
+            return ecx.set_errno_and_return_neg1(LibcError("EBADF"), dest);
         };
 
         let Some(socket) = fd.as_unix().as_socket() else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("ENOTSOCK"));
+            return ecx.set_errno_and_return_neg1(LibcError("ENOTSOCK"), dest);
         };
 
         let is_read_shutdown = how == ecx.eval_libc_i32("SHUT_RD");
@@ -909,12 +984,12 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             _ if is_write_shutdown => Shutdown::Write,
             _ if is_read_write_shutdown => Shutdown::Both,
             // An invalid value was passed to `how`.
-            _ => return ecx.set_errno_and_return_neg1_i32(LibcError("EINVAL")),
+            _ => return ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest),
         };
 
         match socket.shutdown(ecx.machine.communicate(), how, ecx)? {
-            Ok(_) => interp_ok(Scalar::from_i32(0)),
-            Err(e) => ecx.set_errno_and_return_neg1_i32(e),
+            Ok(_) => ecx.write_int(0, dest),
+            Err(e) => ecx.set_errno_and_return_neg1(e, dest),
         }
     }
 
