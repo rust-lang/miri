@@ -4,7 +4,7 @@ use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
-use std::{env, fmt};
+use std::{env, fmt, time};
 
 use colored::*;
 use regex::bytes::Regex;
@@ -317,6 +317,9 @@ fn run_tests(
     let mut config = miri_config(target, path, mode, with_dependencies);
     config.with_args(&args);
     config.bless_command = Some("./miri test --bless".into());
+    if let Some(val) = env::var("MIRI_TEST_TIMEOUT").ok().and_then(|v| v.parse::<u16>().ok()) {
+        config.timeout = time::Duration::from_secs(val.into());
+    }
 
     if env::var_os("MIRI_SKIP_UI_CHECKS").is_some() {
         assert!(!args.bless, "cannot use RUSTC_BLESS and MIRI_SKIP_UI_CHECKS at the same time");

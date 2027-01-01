@@ -219,6 +219,8 @@ jobs:
           persist-credentials: false
       - uses: $/.github/workflows/setup
       - name: coverage
+        env:
+          MIRI_TEST_TIMEOUT: "120" # collecting coverage seems to slow down some tests
         run: ./miri test --coverage
 
   # Summary job for the merge queue.
