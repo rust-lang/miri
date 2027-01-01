@@ -108,24 +108,28 @@ fn test_send_peek_recv_nonblock() {
     // Peek `TEST_BYTES` from the receiving socket.
     // On BSDs, UDP sockets appear to be asynchronous, so we have a loop that waits for the packets
     // that we just sent above.
-    loop {
-        let result = unsafe {
-            errno_result(libc::recv(
-                rx_sockfd,
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                libc::MSG_PEEK,
-            ))
-        };
-        match result {
-            Ok(bytes_received) => {
-                assert_eq!(bytes_received as usize, buffer.len());
-                break;
+    let wait_for_packet_peek = |buf: &mut [u8]| {
+        loop {
+            let result = unsafe {
+                errno_result(libc::recv(
+                    rx_sockfd,
+                    buf.as_mut_ptr().cast(),
+                    buf.len(),
+                    libc::MSG_PEEK,
+                ))
+            };
+            match result {
+                Ok(bytes_received) => {
+                    assert_eq!(bytes_received as usize, buf.len());
+                    break;
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock =>
+                    thread::sleep(Duration::from_millis(10)),
+                Err(e) => panic!("error while receiving: {e}"),
             }
-            Err(e) if e.kind() == ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(10)),
-            Err(e) => panic!("error while receiving: {e}"),
         }
-    }
+    };
+    wait_for_packet_peek(&mut buffer);
     assert_eq!(&buffer, TEST_BYTES);
 
     // The peek shouldn't have removed the data from the socket; we should
@@ -146,6 +150,10 @@ fn test_send_peek_recv_nonblock() {
             .unwrap()
     };
     assert_eq!(bytes_sent as usize, TEST_BYTES.len());
+    // Wait for the packet to arrive before doing the 0-len recv: on BSDs/macOS, UDP sockets are
+    // asynchronous, and a 0-len recv on an empty socket returns 0 rather than EWOULDBLOCK, which
+    // would leave the delayed packet in the queue for the next recv.
+    wait_for_packet_peek(&mut buffer);
     let res = errno_result(unsafe {
         libc::recv(
             rx_sockfd,
