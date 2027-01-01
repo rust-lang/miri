@@ -1,9 +1,10 @@
 #![allow(clippy::let_and_return)]
+use std::any::Any;
 use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
-use std::{env, fmt};
+use std::{env, fmt, time};
 
 use colored::*;
 use regex::bytes::Regex;
@@ -138,22 +139,28 @@ fn miri_config(
     };
 
     // Register custom comments.
+    #[derive(Default, Debug, Copy, Clone)]
+    struct RunNativeFlag {
+        ignore_output: bool,
+    }
+    impl Flag for RunNativeFlag {
+        fn clone_inner(&self) -> Box<dyn Flag> {
+            Box::new(*self)
+        }
+        fn must_be_unique(&self) -> bool {
+            true
+        }
+    }
     if matches!(mode, Mode::Pass { .. }) {
         config.custom_comments.insert("run-native", |parser, args, span| {
-            let mut ignore_output = false;
+            let mut flag = RunNativeFlag::default();
             for arg in args.split_whitespace() {
                 match arg {
-                    "ignore-output" => ignore_output = true,
+                    "ignore-output" => flag.ignore_output = true,
                     _ => parser.error(span.clone(), format!("invalid flag on `run-native`: {arg}")),
                 }
             }
-            // Remember this data. We use the presence/absence of keys in the map to communicate
-            // with later passes, since there is apparently no way to get custom data out of
-            // that map again.
-            parser.set_custom_once("run-native", (), span.clone());
-            if ignore_output {
-                parser.set_custom_once("run-native-ignore-output", (), span);
-            }
+            parser.set_custom_once("run-native", flag, span.clone());
         });
     }
 
@@ -257,10 +264,17 @@ fn miri_config(
                 Run::post_test_action(
                     &Run {
                         exit_code: 0,
-                        output_conflict_handling: Some(|path, output, errors, config| {
-                            let ignore_output = config
-                                .comments()
-                                .any(|r| r.custom.contains_key("run-native-ignore-output"));
+                        output_conflict_handling: Some(|path, output, errors, config, kind| {
+                            let ignore_output = config.comments().any(|r| {
+                                r.custom.get("run-native").is_some_and(|flags| {
+                                    flags.iter().any(|flag| {
+                                        (&**flag as &dyn Any)
+                                            .downcast_ref::<RunNativeFlag>()
+                                            .unwrap()
+                                            .ignore_output
+                                    })
+                                })
+                            });
                             if ignore_output {
                                 return;
                             }
@@ -273,7 +287,7 @@ fn miri_config(
                             assert_eq!(path.extension().unwrap().to_str(), Some("run"));
                             let path = path.with_extension(extension);
 
-                            ui_test::error_on_output_conflict(&path, output, errors, config)
+                            ui_test::error_on_output_conflict(&path, output, errors, config, kind)
                         }),
                     },
                     config,
@@ -303,6 +317,9 @@ fn run_tests(
     let mut config = miri_config(target, path, mode, with_dependencies);
     config.with_args(&args);
     config.bless_command = Some("./miri test --bless".into());
+    if let Some(val) = env::var("MIRI_TEST_TIMEOUT").ok().and_then(|v| v.parse::<u16>().ok()) {
+        config.timeout = time::Duration::from_secs(val.into());
+    }
 
     if env::var_os("MIRI_SKIP_UI_CHECKS").is_some() {
         assert!(!args.bless, "cannot use RUSTC_BLESS and MIRI_SKIP_UI_CHECKS at the same time");

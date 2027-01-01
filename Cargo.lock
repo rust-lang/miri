@@ -1637,9 +1637,9 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ui_test"
-version = "0.30.7"
+version = "0.31.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c8811281d587a786747c0c49245925016c07767bc996305bdd34d5ce076786a"
+checksum = "1b1e34dce023158a6a6f00549548a9bd7bf904aecb925d2208052ec19aa033f6"
 dependencies = [
  "annotate-snippets",
  "anyhow",

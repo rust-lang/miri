@@ -1,6 +1,9 @@
 //@ignore-target: windows # libc bits exist, but we don't support them
 //@compile-flags: -Zmiri-disable-isolation
 //@run-native
+// This test's runtime explodes if the GC interval is set to 1 (which we do in CI), so we
+// override it internally back to the default frequency.
+//@compile-flags: -Zmiri-provenance-gc=10000
 
 // temporary hack until <https://github.com/rust-lang/miri/issues/5406> is fixed.
 //@revisions: windows_host unix_host

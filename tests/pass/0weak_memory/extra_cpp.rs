@@ -1,4 +1,7 @@
 //@compile-flags: -Zmiri-ignore-leaks
+// This test's runtime explodes if the GC interval is set to 1 (which we do in CI), so we
+// override it internally back to the default frequency.
+//@compile-flags: -Zmiri-provenance-gc=10000
 
 // Tests operations not performable through C++'s atomic API
 // but doable in safe (at least sound) Rust.

@@ -74,9 +74,11 @@ function run_tests {
   if (( $TEST_TIER <= 0 )); then
     # We set this only for  the `./miri test`, not the rest
     MIRIFLAGS_EXTRA="-Zmiri-provenance-gc=1 -Zmiri-provenance-gc-visits=0 -Zmiri-provenance-gc-min-size=0"
+    export MIRI_TEST_TIMEOUT="120" # extra time for GC slowness
   fi
   time MIRIFLAGS="${MIRIFLAGS-} ${MIRIFLAGS_EXTRA-}" ./miri test $FEATURES $TARGET_FLAG
   unset MIRIFLAGS_EXTRA
+  unset MIRI_TEST_TIMEOUT
 
   ## mir-opt tests (tier 0)
   if (( $TEST_TIER <= 0 )); then
