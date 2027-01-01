@@ -2,7 +2,7 @@ use rustc_target::spec::Arch;
 
 use crate::shims::sig::Varargs;
 use crate::shims::unix::eventfd::EvalContextExt as _;
-use crate::shims::unix::fs::EvalContextExt as _;
+use crate::shims::unix::linux_like::fs::EvalContextExt as _;
 use crate::shims::unix::linux_like::sync::futex;
 use crate::shims::unix::linux_like::thread::EvalContextExt as _;
 use crate::shims::unix::socket::EvalContextExt as _;
@@ -95,7 +95,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                     varargs,
                     "syscall(SYS_copy_file_range, ...)",
                 )?;
-                ecx.linux_copy_file_range(args.each_ref(), dest)?;
+                ecx.copy_file_range(args.each_ref(), dest)?;
             }
             num if num == sys_statx => {
                 let (args, _) = ecx.check_varargs(
@@ -103,7 +103,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                     varargs,
                     "syscall(SYS_statx, ...)",
                 )?;
-                ecx.linux_statx(args.each_ref(), dest)?;
+                ecx.statx(args.each_ref(), dest)?;
             }
             num => {
                 // ENOSYS for unknown syscalls. That matches us returning null for all

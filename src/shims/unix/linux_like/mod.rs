@@ -16,6 +16,11 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     MiriInterpCx::register_sendfile(tcx, shims);
     MiriInterpCx::register_sendfile64(tcx, shims);
     MiriInterpCx::register_splice(tcx, shims);
+    MiriInterpCx::register_sync_file_range(tcx, shims);
+    MiriInterpCx::register_copy_file_range(tcx, shims);
+    MiriInterpCx::register_statx(tcx, shims);
+    MiriInterpCx::register_fallocate(tcx, shims);
+    MiriInterpCx::register_fallocate64(tcx, shims);
     // syscall.rs
     MiriInterpCx::register_syscall(tcx, shims);
     // thread.rs
