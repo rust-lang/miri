@@ -466,7 +466,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
             // Miscellaneous
             "ExitProcess" => {
-                // FIXME: This does not have a direct test (#3179).
                 let [code] = &ecx.check_shim_sig(
                     shim_sig!(extern "system" fn(u32) -> ()),
                     (link_name, abi, args),

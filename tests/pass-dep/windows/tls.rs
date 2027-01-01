@@ -7,8 +7,8 @@ use std::ptr;
 
 use windows_sys::Win32::Foundation::{FALSE, TRUE};
 use windows_sys::Win32::System::Threading::{
-    FlsAlloc, FlsFree, FlsGetValue, FlsSetValue, IsThreadAFiber, TlsAlloc, TlsFree, TlsGetValue,
-    TlsSetValue,
+    ExitProcess, FlsAlloc, FlsFree, FlsGetValue, FlsSetValue, IsThreadAFiber, TlsAlloc, TlsFree,
+    TlsGetValue, TlsSetValue,
 };
 
 extern "system" fn dtor_unreachable(_val: *const c_void) {
@@ -201,6 +201,7 @@ fn main() {
     the_test();
 
     if cfg!(with_exit) {
-        std::process::exit(0);
+        // Also serves as a direct test of the Windows API function.
+        unsafe { ExitProcess(0) };
     }
 }
