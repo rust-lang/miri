@@ -87,30 +87,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 ecx.write_int(success, dest)?;
             }
 
-            // Time related shims
-            "mach_absolute_time" => {
-                let [] =
-                    &ecx.check_shim_sig(shim_sig!(extern "C" fn() -> u64), (link_name, abi, args))?;
-                let result = ecx.mach_absolute_time()?;
-                ecx.write_scalar(result, dest)?;
-            }
-
-            "mach_timebase_info" => {
-                let [info] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*libc::mach_timebase_info) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.mach_timebase_info(info)?;
-                ecx.write_scalar(result, dest)?;
-            }
-
-            "mach_wait_until" => {
-                let [deadline] = &ecx
-                    .check_shim_sig(shim_sig!(extern "C" fn(u64) -> i32), (link_name, abi, args))?;
-                let result = ecx.mach_wait_until(deadline)?;
-                ecx.write_scalar(result, dest)?;
-            }
-
             // Access to command-line arguments
             "_NSGetArgc" => {
                 let [] =
