@@ -2,10 +2,12 @@ use rustc_middle::ty::TyCtxt;
 
 use crate::shims::ShimTable;
 use crate::shims::unix::macos::sync::EvalContextExt as _;
+use crate::shims::unix::macos::thread::EvalContextExt as _;
 use crate::*;
 
 pub mod foreign_items;
 pub mod sync;
+pub mod thread;
 
 pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     // sync.rs
@@ -24,4 +26,11 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     MiriInterpCx::register_dispatch_semaphore_signal(tcx, shims);
     MiriInterpCx::register_dispatch_release(tcx, shims);
     MiriInterpCx::register_dispatch_time(tcx, shims);
+    // thread.rs
+    MiriInterpCx::register__tlv_atexit(tcx, shims);
+    MiriInterpCx::register_pthread_get_stackaddr_np(tcx, shims);
+    MiriInterpCx::register_pthread_get_stacksize_np(tcx, shims);
+    MiriInterpCx::register_pthread_setname_np(tcx, shims);
+    MiriInterpCx::register_pthread_getname_np(tcx, shims);
+    MiriInterpCx::register_pthread_threadid_np(tcx, shims);
 }

@@ -403,44 +403,4 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         }
         interp_ok(Scalar::from_i32(0))
     }
-
-    /// The Apple-specific `int pthread_threadid_np(pthread_t thread, uint64_t *thread_id)`, which
-    /// allows querying the ID for arbitrary threads, identified by their pthread_t.
-    ///
-    /// API documentation: <https://www.manpagez.com/man/3/pthread_threadid_np/>.
-    fn apple_pthread_threadid_np(
-        &mut self,
-        thread_op: &OpTy<'tcx>,
-        tid_op: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
-        let ecx = self.eval_context_mut();
-        ecx.assert_target_os(Os::MacOs, "pthread_threadip_np");
-
-        let tid_dest = ecx.read_pointer(tid_op)?;
-        if ecx.ptr_is_null(tid_dest)? {
-            // If NULL is passed, an error is immediately returned
-            return interp_ok(ecx.eval_libc("EINVAL"));
-        }
-
-        let thread = ecx.read_int::<i128>(thread_op)?;
-        let thread = if thread == 0 {
-            // Null thread ID indicates that we are querying the active thread.
-            ecx.machine.threads.active_thread()
-        } else {
-            // Our pthread_t is just the raw ThreadId.
-            // macOS documents this to return an error and indeed it does not seem to segfault.
-            let Ok(thread) = ecx.thread_id_try_from(thread) else {
-                return interp_ok(ecx.eval_libc("ESRCH"));
-            };
-            thread
-        };
-
-        // This returns an `int`, not a `pthread_t`, so we treat it like we treat `gettid` on Linux.
-        let tid = ecx.get_tid(thread);
-        let tid_dest = ecx.deref_pointer(tid_op)?;
-        ecx.write_int(tid, &tid_dest)?;
-
-        // Possible errors have been handled, return success.
-        interp_ok(Scalar::from_u32(0))
-    }
 }
