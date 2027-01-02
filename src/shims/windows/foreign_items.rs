@@ -555,7 +555,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 ecx.write_int(0, dest)?;
             }
             "GetStdHandle" => {
-                // FIXME: This does not have a direct test (#3179).
                 let [which] = &ecx.check_shim_sig(
                     shim_sig!(extern "system" fn(u32) -> winapi::HANDLE),
                     (link_name, abi, args),

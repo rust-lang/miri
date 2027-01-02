@@ -9,7 +9,7 @@ use windows_sys::Win32::Foundation::{
     MAX_PATH, SetLastError, TRUE,
 };
 use windows_sys::Win32::System::Console::{
-    GetConsoleScreenBufferInfo, GetStdHandle, STD_OUTPUT_HANDLE,
+    GetConsoleScreenBufferInfo, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
 };
 use windows_sys::Win32::System::Environment::{
     FreeEnvironmentStringsW, GetCommandLineW, GetEnvironmentStringsW, GetEnvironmentVariableW,
@@ -21,6 +21,7 @@ fn main() {
     test_getcommandlinew();
     test_getmodulefilenamew();
     test_getconsolescreenbufferinfo();
+    test_getstdhandle();
     test_get_free_environment_stringsw();
     // This mutates the environment so it should be last.
     test_get_setenvironmentvariablew();
@@ -96,6 +97,15 @@ fn test_getmodulefilenamew() {
     assert_eq!(unsafe { GetModuleFileNameW(std::ptr::null_mut(), small_buf.as_mut_ptr(), 0) }, 0);
     assert_eq!(unsafe { GetLastError() }, ERROR_INSUFFICIENT_BUFFER);
     assert_eq!(small_buf, [1u16; 4]);
+}
+
+fn test_getstdhandle() {
+    let handle1 = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    assert_ne!(handle1.addr(), 0);
+    let handle2 = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
+    assert_ne!(handle2.addr(), 0);
+    assert_ne!(handle1, handle2);
+    // Actually writing to a handle is painful if it is a console, so we don't try that.
 }
 
 fn test_getconsolescreenbufferinfo() {
