@@ -1200,17 +1200,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 }
             }
 
-            // Platform-specific shims
-            _ => {
-                let target_os = &ecx.tcx.sess.target.os;
-                return match target_os {
-                    Os::MacOs =>
-                        macos::foreign_items::EvalContextExt::emulate_foreign_item_inner(
-                            ecx, link_name, abi, args, dest,
-                        ),
-                    _ => interp_ok(EmulateItemResult::NotSupported),
-                };
-            }
+            _ => return interp_ok(EmulateItemResult::NotSupported),
         };
 
         interp_ok(EmulateItemResult::NeedsReturn)

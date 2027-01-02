@@ -1,12 +1,13 @@
 use rustc_middle::ty::TyCtxt;
 
 use crate::shims::ShimTable;
+use crate::shims::unix::macos::misc::EvalContextExt as _;
 use crate::shims::unix::macos::sync::EvalContextExt as _;
 use crate::shims::unix::macos::thread::EvalContextExt as _;
 use crate::shims::unix::macos::time::EvalContextExt as _;
 use crate::*;
 
-pub mod foreign_items;
+pub mod misc;
 pub mod sync;
 pub mod thread;
 pub mod time;
@@ -39,4 +40,11 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     MiriInterpCx::register_mach_absolute_time(tcx, shims);
     MiriInterpCx::register_mach_timebase_info(tcx, shims);
     MiriInterpCx::register_mach_wait_until(tcx, shims);
+    // misc.rs
+    MiriInterpCx::register_CCRandomGenerateBytes(tcx, shims);
+    MiriInterpCx::register__NSGetEnviron(tcx, shims);
+    MiriInterpCx::register__NSGetArgc(tcx, shims);
+    MiriInterpCx::register__NSGetArgv(tcx, shims);
+    MiriInterpCx::register__NSGetExecutablePath(tcx, shims);
+    MiriInterpCx::register_confstr(tcx, shims);
 }
