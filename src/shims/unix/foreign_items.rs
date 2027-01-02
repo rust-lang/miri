@@ -341,13 +341,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             }
 
             // File descriptors
-            "close" => {
-                let [fd] = &ecx
-                    .check_shim_sig(shim_sig!(extern "C" fn(i32) -> i32), (link_name, abi, args))?;
-                let fd = ecx.read_scalar(fd)?.to_i32()?;
-                let result = ecx.close(fd)?;
-                ecx.write_scalar(result, dest)?;
-            }
             "dup" => {
                 let [old_fd] = &ecx
                     .check_shim_sig(shim_sig!(extern "C" fn(i32) -> i32), (link_name, abi, args))?;
@@ -432,30 +425,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 let result = ecx.linkat(oldfd, oldpath, newfd, newpath, flags)?;
                 ecx.write_scalar(result, dest)?;
             }
-            "lstat" => {
-                let [path, buf] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*_, *libc::stat) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.lstat(path, buf)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "stat" => {
-                let [path, buf] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*_, *libc::stat) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.stat(path, buf)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "fstatat" => {
-                let [dirfd, path, buf, flags] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *_, *libc::stat, i32) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.fstatat(dirfd, path, buf, flags)?;
-                ecx.write_scalar(result, dest)?;
-            }
             "chmod" => {
                 let [path, mode] = &ecx.check_shim_sig(
                     shim_sig!(extern "C" fn(*_, libc::mode_t) -> i32),
@@ -498,12 +467,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 let [path] = &ecx
                     .check_shim_sig(shim_sig!(extern "C" fn(*_) -> i32), (link_name, abi, args))?;
                 let result = ecx.rmdir(path)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "opendir" => {
-                let [name] = &ecx
-                    .check_shim_sig(shim_sig!(extern "C" fn(*_) -> *_), (link_name, abi, args))?;
-                let result = ecx.opendir(name)?;
                 ecx.write_scalar(result, dest)?;
             }
             "closedir" => {
@@ -555,14 +518,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 ecx.write_int(0, dest)?;
             }
 
-            "realpath" => {
-                let [path, resolved_path] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*_, *_) -> *_),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.realpath(path, resolved_path)?;
-                ecx.write_scalar(result, dest)?;
-            }
             "mkstemp" => {
                 let [template] = &ecx
                     .check_shim_sig(shim_sig!(extern "C" fn(*_) -> i32), (link_name, abi, args))?;
@@ -941,15 +896,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 )?;
                 ecx.pthread_cond_wait(cond, mutex, dest)?;
             }
-            "pthread_cond_timedwait" => {
-                let [cond, mutex, abstime] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*libc::pthread_cond_t, *libc::pthread_mutex_t, *libc::timespec) -> i32),
-                    (link_name, abi, args),
-                )?;
-                ecx.pthread_cond_timedwait(
-                    cond, mutex, abstime, dest, /* macos_relative_np */ false,
-                )?;
-            }
             "pthread_cond_destroy" => {
                 let [cond] = &ecx.check_shim_sig(
                     shim_sig!(extern "C" fn(*libc::pthread_cond_t) -> i32),
@@ -1254,17 +1200,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 }
             }
 
-            // Platform-specific shims
-            _ => {
-                let target_os = &ecx.tcx.sess.target.os;
-                return match target_os {
-                    Os::MacOs =>
-                        macos::foreign_items::EvalContextExt::emulate_foreign_item_inner(
-                            ecx, link_name, abi, args, dest,
-                        ),
-                    _ => interp_ok(EmulateItemResult::NotSupported),
-                };
-            }
+            _ => return interp_ok(EmulateItemResult::NotSupported),
         };
 
         interp_ok(EmulateItemResult::NeedsReturn)

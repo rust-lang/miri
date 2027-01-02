@@ -1041,15 +1041,25 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(Scalar::from_i32(ecx.try_unwrap_io_result(result)?))
     }
 
-    fn stat(&mut self, path_op: &OpTy<'tcx>, buf_op: &OpTy<'tcx>) -> InterpResult<'tcx, Scalar> {
+    declare_shim! {
+        name: stat,
+        sig: extern "C" fn(*_, *libc::stat) -> i32,
+        available_on: |tcx|
+            matches!(tcx.sess.target.os, Os::MacOs | Os::FreeBsd | Os::Solaris | Os::Illumos | Os::Android | Os::Linux),
+    }
+    declare_shim! {
+        name: stat_inode64,
+        sig: extern "C" fn(*_, *libc::stat) -> i32,
+        link_name: "stat$INODE64",
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::MacOs),
+        call: |ecx, args, dest| ecx.stat(args, dest),
+    }
+    fn stat(
+        &mut self,
+        [path_op, buf_op]: [&OpTy<'tcx>; 2],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
-
-        if !matches!(
-            &ecx.tcx.sess.target.os,
-            Os::MacOs | Os::FreeBsd | Os::Solaris | Os::Illumos | Os::Android | Os::Linux
-        ) {
-            panic!("`stat` should not be called on {}", ecx.tcx.sess.target.os);
-        }
 
         let path_scalar = ecx.read_pointer(path_op)?;
         let path = ecx.read_path_from_c_str(path_scalar)?.into_owned();
@@ -1057,27 +1067,37 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // Reject if isolation is enabled.
         if let IsolatedOp::Reject(reject_with) = ecx.machine.isolated_op {
             ecx.reject_in_isolation("`stat`", reject_with)?;
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EACCES"));
+            return ecx.set_errno_and_return_neg1(LibcError("EACCES"), dest);
         }
 
         let metadata = match FileMetadata::from_host(ecx, fs::metadata(path))? {
             Ok(metadata) => metadata,
-            Err(err) => return ecx.set_errno_and_return_neg1_i32(err),
+            Err(err) => return ecx.set_errno_and_return_neg1(err, dest),
         };
-
-        interp_ok(Scalar::from_i32(ecx.write_stat_buf(metadata, buf_op)?))
+        let result = ecx.write_stat_buf(metadata, buf_op)?;
+        ecx.write_int(result, dest)
     }
 
+    declare_shim! {
+        name: lstat,
+        sig: extern "C" fn(*_, *libc::stat) -> i32,
+        available_on: |tcx|
+            matches!(tcx.sess.target.os, Os::MacOs | Os::FreeBsd | Os::Solaris | Os::Illumos | Os::Android | Os::Linux),
+    }
+    declare_shim! {
+        name: lstat_inode64,
+        sig: extern "C" fn(*_, *libc::stat) -> i32,
+        link_name: "lstat$INODE64",
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::MacOs),
+        call: |ecx, args, dest| ecx.lstat(args, dest),
+    }
     // `lstat` is used to get symlink metadata.
-    fn lstat(&mut self, path_op: &OpTy<'tcx>, buf_op: &OpTy<'tcx>) -> InterpResult<'tcx, Scalar> {
+    fn lstat(
+        &mut self,
+        [path_op, buf_op]: [&OpTy<'tcx>; 2],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
-
-        if !matches!(
-            &ecx.tcx.sess.target.os,
-            Os::MacOs | Os::FreeBsd | Os::Solaris | Os::Illumos | Os::Android | Os::Linux
-        ) {
-            panic!("`lstat` should not be called on {}", ecx.tcx.sess.target.os);
-        }
 
         let path_scalar = ecx.read_pointer(path_op)?;
         let path = ecx.read_path_from_c_str(path_scalar)?.into_owned();
@@ -1085,15 +1105,15 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // Reject if isolation is enabled.
         if let IsolatedOp::Reject(reject_with) = ecx.machine.isolated_op {
             ecx.reject_in_isolation("`lstat`", reject_with)?;
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EACCES"));
+            return ecx.set_errno_and_return_neg1(LibcError("EACCES"), dest);
         }
 
         let metadata = match FileMetadata::from_host(ecx, fs::symlink_metadata(path))? {
             Ok(metadata) => metadata,
-            Err(err) => return ecx.set_errno_and_return_neg1_i32(err),
+            Err(err) => return ecx.set_errno_and_return_neg1(err, dest),
         };
-
-        interp_ok(Scalar::from_i32(ecx.write_stat_buf(metadata, buf_op)?))
+        let result = ecx.write_stat_buf(metadata, buf_op)?;
+        ecx.write_int(result, dest)
     }
 
     declare_shim! {
@@ -1140,21 +1160,25 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         ecx.write_int(result, dest)
     }
 
+    declare_shim! {
+        name: fstatat,
+        sig: extern "C" fn(i32, *_, *libc::stat, i32) -> i32,
+        available_on: |tcx|
+            matches!(tcx.sess.target.os, Os::MacOs | Os::FreeBsd | Os::Solaris | Os::Illumos | Os::Linux | Os::Android),
+    }
+    declare_shim! {
+        name: fstatat_inode64,
+        sig: extern "C" fn(i32, *_, *libc::stat, i32) -> i32,
+        link_name: "fstatat$INODE64",
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::MacOs),
+        call: |ecx, args, dest| ecx.fstatat(args, dest),
+    }
     fn fstatat(
         &mut self,
-        dirfd_op: &OpTy<'tcx>,
-        path_op: &OpTy<'tcx>,
-        buf_op: &OpTy<'tcx>,
-        flags_op: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
+        [dirfd_op, path_op, buf_op, flags_op]: [&OpTy<'tcx>; 4],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
-
-        if !matches!(
-            &ecx.tcx.sess.target.os,
-            Os::MacOs | Os::FreeBsd | Os::Solaris | Os::Illumos | Os::Linux | Os::Android
-        ) {
-            panic!("`fstatat` should not be called on {}", ecx.tcx.sess.target.os);
-        }
 
         let dirfd = ecx.read_scalar(dirfd_op)?.to_i32()?;
         let path = ecx.read_pointer(path_op)?;
@@ -1163,7 +1187,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // Reject if isolation is enabled.
         if let IsolatedOp::Reject(reject_with) = ecx.machine.isolated_op {
             ecx.reject_in_isolation("`fstatat`", reject_with)?;
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EACCES"));
+            return ecx.set_errno_and_return_neg1(LibcError("EACCES"), dest);
         }
 
         // Parse flags.
@@ -1183,9 +1207,10 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
 
         let metadata = match metadata {
             Ok(metadata) => metadata,
-            Err(err) => return ecx.set_errno_and_return_neg1_i32(err),
+            Err(err) => return ecx.set_errno_and_return_neg1(err, dest),
         };
-        interp_ok(Scalar::from_i32(ecx.write_stat_buf(metadata, buf_op)?))
+        let result = ecx.write_stat_buf(metadata, buf_op)?;
+        ecx.write_int(result, dest)
     }
 
     fn chmod(
@@ -1455,7 +1480,22 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(Scalar::from_i32(ecx.try_unwrap_io_result(result.map(|_| 0i32))?))
     }
 
-    fn opendir(&mut self, name_op: &OpTy<'tcx>) -> InterpResult<'tcx, Scalar> {
+    declare_shim! {
+        name: opendir,
+        sig: extern "C" fn(*_) -> *_,
+    }
+    declare_shim! {
+        name: opendir_inode64,
+        sig: extern "C" fn(*_) -> *_,
+        link_name: "opendir$INODE64",
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::MacOs),
+        call: |ecx, args, dest| ecx.opendir(args, dest),
+    }
+    fn opendir(
+        &mut self,
+        [name_op]: [&OpTy<'tcx>; 1],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let name = ecx.read_path_from_c_str(ecx.read_pointer(name_op)?)?;
@@ -1464,7 +1504,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         if let IsolatedOp::Reject(reject_with) = ecx.machine.isolated_op {
             ecx.reject_in_isolation("`opendir`", reject_with)?;
             ecx.set_last_error(LibcError("EACCES"))?;
-            return interp_ok(Scalar::null_ptr(ecx));
+            return ecx.write_int(0, dest);
         }
 
         let result = fs::read_dir(&name);
@@ -1482,7 +1522,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 let dir_fd_id = dir.id();
                 let Some(dir_fd_num) = ecx.machine.fds.insert(dir, FileDescriptorFlags::default())
                 else {
-                    return ecx.set_errno_and_return_neg1_i32(LibcError("EMFILE"));
+                    return ecx.set_errno_and_return_neg1(LibcError("EMFILE"), dest);
                 };
 
                 let stream = DirStream::new(read_dir, dir_fd_num, dir_fd_id);
@@ -1492,11 +1532,11 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 // structure, but we are returning an ID number. Thus, pass it as a scalar of
                 // pointer width. This also conveniently means that any attempt to access
                 // memory via this pointer raises UB.
-                interp_ok(Scalar::from_target_usize(id, ecx))
+                ecx.write_int(id, dest)
             }
             Err(e) => {
                 ecx.set_last_error(e)?;
-                interp_ok(Scalar::null_ptr(ecx))
+                ecx.write_int(0, dest)
             }
         }
     }
@@ -1706,7 +1746,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             throw_ub_format!("the backing FD for this DIR stream has been tampered with");
         }
         // And close it.
-        ecx.close(open_dir.fd_num)?;
+        ecx.close_fd(open_dir.fd_num).unwrap();
 
         if let Some((entry, _type)) = open_dir.entry.take() {
             ecx.deallocate_ptr(entry, None, MiriMemoryKind::Runtime.into())?;
@@ -2090,13 +2130,23 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(Scalar::from_i32(0))
     }
 
+    declare_shim! {
+        name: realpath,
+        sig: extern "C" fn(*_, *_) -> *_,
+    }
+    declare_shim! {
+        name: realpath_darwin_extsn,
+        sig: extern "C" fn(*_, *_) -> *_,
+        link_name: "realpath$DARWIN_EXTSN",
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::MacOs),
+        call: |ecx, args, dest| ecx.realpath(args, dest),
+    }
     fn realpath(
         &mut self,
-        path_op: &OpTy<'tcx>,
-        processed_path_op: &OpTy<'tcx>,
-    ) -> InterpResult<'tcx, Scalar> {
+        [path_op, processed_path_op]: [&OpTy<'tcx>; 2],
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
-        ecx.assert_target_os_is_unix("realpath");
 
         let pathname = ecx.read_path_from_c_str(ecx.read_pointer(path_op)?)?;
         let processed_ptr = ecx.read_pointer(processed_path_op)?;
@@ -2105,7 +2155,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         if let IsolatedOp::Reject(reject_with) = ecx.machine.isolated_op {
             ecx.reject_in_isolation("`realpath`", reject_with)?;
             ecx.set_last_error(LibcError("EACCES"))?;
-            return interp_ok(Scalar::from_target_usize(0, ecx));
+            return ecx.write_int(0, dest);
         }
 
         let result = std::fs::canonicalize(pathname);
@@ -2113,7 +2163,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             Ok(resolved) => {
                 let path_max =
                     ecx.eval_libc_i32("PATH_MAX").try_into().expect("PATH_MAX does not fit in u64");
-                let dest = if ecx.ptr_is_null(processed_ptr)? {
+                let dest_ptr = if ecx.ptr_is_null(processed_ptr)? {
                     // POSIX says behavior when passing a null pointer is implementation-defined,
                     // but GNU/linux, freebsd, netbsd, bionic/android, and macos all treat a null pointer
                     // similarly to:
@@ -2133,16 +2183,16 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                         // (different from `PATH_MAX` above) as it is Linux-specific and
                         // seems like a bit of a mess anyway: <https://eklitzke.org/path-max-is-tricky>.
                         ecx.set_last_error(LibcError("ENAMETOOLONG"))?;
-                        return interp_ok(Scalar::from_target_usize(0, ecx));
+                        return ecx.write_int(0, dest);
                     }
                     processed_ptr
                 };
 
-                interp_ok(Scalar::from_maybe_pointer(dest, ecx))
+                ecx.write_scalar(Scalar::from_maybe_pointer(dest_ptr, ecx), dest)
             }
             Err(e) => {
                 ecx.set_last_error(e)?;
-                interp_ok(Scalar::from_target_usize(0, ecx))
+                ecx.write_int(0, dest)
             }
         }
     }

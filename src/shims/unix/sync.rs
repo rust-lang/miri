@@ -770,13 +770,22 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(())
     }
 
+    declare_shim! {
+        name: pthread_cond_timedwait,
+        sig: extern "C" fn(*libc::pthread_cond_t, *libc::pthread_mutex_t, *libc::timespec) -> i32,
+        call: |ecx, args, dest| ecx.pthread_cond_timedwait(args, /* macos_relative_np */ false, dest),
+    }
+    declare_shim! {
+        name: pthread_cond_timedwait_relative_np,
+        sig: extern "C" fn(*libc::pthread_cond_t, *libc::pthread_mutex_t, *libc::timespec) -> i32,
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::MacOs),
+        call: |ecx, args, dest| ecx.pthread_cond_timedwait(args, /* macos_relative_np */ true, dest),
+    }
     fn pthread_cond_timedwait(
         &mut self,
-        cond_op: &OpTy<'tcx>,
-        mutex_op: &OpTy<'tcx>,
-        timeout_op: &OpTy<'tcx>,
-        dest: &MPlaceTy<'tcx>,
+        [cond_op, mutex_op, timeout_op]: [&OpTy<'tcx>; 3],
         macos_relative_np: bool,
+        dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 

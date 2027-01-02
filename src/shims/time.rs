@@ -293,62 +293,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(ticks)
     }
 
-    fn mach_absolute_time(&self) -> InterpResult<'tcx, Scalar> {
-        let ecx = self.eval_context_ref();
-
-        ecx.assert_target_os(Os::MacOs, "mach_absolute_time");
-
-        // This returns a u64, with time units determined dynamically by `mach_timebase_info`.
-        // We return plain nanoseconds.
-        let duration =
-            ecx.machine.monotonic_clock.now().duration_since(ecx.machine.monotonic_clock.epoch());
-        let res = u64::try_from(duration.as_nanos()).map_err(|_| {
-            err_unsup_format!("programs running longer than 2^64 nanoseconds are not supported")
-        })?;
-        interp_ok(Scalar::from_u64(res))
-    }
-
-    fn mach_timebase_info(&mut self, info_op: &OpTy<'tcx>) -> InterpResult<'tcx, Scalar> {
-        let ecx = self.eval_context_mut();
-
-        ecx.assert_target_os(Os::MacOs, "mach_timebase_info");
-
-        let info = ecx.deref_pointer(info_op)?;
-
-        // Since our emulated ticks in `mach_absolute_time` *are* nanoseconds,
-        // no scaling needs to happen.
-        let (numerator, denom) = (1, 1);
-        ecx.write_int_fields(&[numerator.into(), denom.into()], &info)?;
-
-        interp_ok(Scalar::from_i32(0)) // KERN_SUCCESS
-    }
-
-    fn mach_wait_until(&mut self, deadline_op: &OpTy<'tcx>) -> InterpResult<'tcx, Scalar> {
-        let ecx = self.eval_context_mut();
-
-        ecx.assert_target_os(Os::MacOs, "mach_wait_until");
-
-        let deadline = ecx.read_scalar(deadline_op)?.to_u64()?;
-        // Our mach_absolute_time "ticks" are plain nanoseconds.
-        let deadline = Duration::from_nanos(deadline);
-        // This is *absolute* time.
-        let deadline = ecx.machine.monotonic_clock.epoch().add_lossy(deadline);
-
-        ecx.block_thread(
-            BlockReason::Sleep,
-            Some(deadline.into()),
-            callback!(
-                @capture<'tcx> {}
-                |_ecx, unblock: UnblockKind| {
-                    assert_eq!(unblock, UnblockKind::TimedOut);
-                    interp_ok(())
-                }
-            ),
-        );
-
-        interp_ok(Scalar::from_i32(0)) // KERN_SUCCESS
-    }
-
     fn nanosleep(&mut self, duration: &OpTy<'tcx>, rem: &OpTy<'tcx>) -> InterpResult<'tcx, Scalar> {
         let ecx = self.eval_context_mut();
 
