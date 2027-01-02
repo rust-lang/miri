@@ -289,9 +289,8 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // Linux also sets errno to EINVAL, but that's non-standard behavior that we do not
         // emulate.
         // FreeBSD says some of these cases are UB but that's violating the C standard.
-        // http://en.cppreference.com/w/cpp/memory/c/aligned_alloc
-        // Linux: https://linux.die.net/man/3/aligned_alloc
-        // FreeBSD: https://man.freebsd.org/cgi/man.cgi?query=aligned_alloc&apropos=0&sektion=3&manpath=FreeBSD+9-current&format=html
+        // Linux: https://man7.org/linux/man-pages/man3/aligned_alloc.3.html
+        // FreeBSD: https://man.freebsd.org/cgi/man.cgi?query=aligned_alloc&sektion=3
         match size.checked_rem(align) {
             Some(0) if align.is_power_of_two() => {
                 let align = align.max(ecx.malloc_align(size).bytes());

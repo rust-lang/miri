@@ -238,7 +238,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         call: |ecx, args, dest| ecx.socket(args, dest),
     }
     /// For more information on the arguments see the socket manpage:
-    /// <https://linux.die.net/man/2/socket>
+    /// <https://man7.org/linux/man-pages/man2/socket.2.html>
     fn socket(
         &mut self,
         [domain, type_, protocol]: [&OpTy<'tcx>; 3],

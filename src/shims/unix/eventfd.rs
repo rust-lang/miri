@@ -147,7 +147,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     /// `EFD_NONBLOCK` - Set the `O_NONBLOCK` file status flag on the new open file description.
     /// `EFD_SEMAPHORE` - miri does not support semaphore-like semantics.
     ///
-    /// <https://linux.die.net/man/2/eventfd>
+    /// <https://man7.org/linux/man-pages/man2/eventfd.2.html>
     fn eventfd(
         &mut self,
         [val, flags]: [&OpTy<'tcx>; 2],

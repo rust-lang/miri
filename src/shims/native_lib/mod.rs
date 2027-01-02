@@ -143,7 +143,7 @@ trait EvalContextExtPriv<'tcx>: crate::MiriInterpCxExt<'tcx> {
             // FIXME: this is a hack!
             // The `libloading` crate will automatically load system libraries like `libc`.
             // On linux `libloading` is based on `dlsym`: https://docs.rs/libloading/0.7.3/src/libloading/os/unix/mod.rs.html#202
-            // and `dlsym`(https://linux.die.net/man/3/dlsym) looks through the dependency tree of the
+            // and `dlsym`(https://man7.org/linux/man-pages/man3/dlsym.3.html) looks through the dependency tree of the
             // library if it can't find the symbol in the library itself.
             // So, in order to check if the function was actually found in the specified
             // `machine.external_so_lib` we need to check its `dli_fname` and compare it to
