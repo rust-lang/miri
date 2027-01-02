@@ -1,0 +1,6 @@
+test_waitpid_exitstatus
+	Spawning `exit 0`. Done.
+	Spawning `exit 1`. Done.
+	Spawning `exit 42`. Done.
+test_trywait_success
+test_trywait_reaped

@@ -1,12 +1,35 @@
 use std::borrow::Cow;
 use std::ffi::OsString;
-use std::process::Command;
+use std::process::{Child, Command};
 use std::sync::atomic;
 use std::vec::Vec;
+
+use rustc_data_structures::fx::FxHashMap;
 
 use crate::shims::files;
 use crate::shims::os_str::{PathConversion, bytes_to_os_str};
 use crate::*;
+
+/// Tracks child processes spawned on the host.
+#[derive(Default)]
+pub struct ProcessTable {
+    children: FxHashMap<i32, Child>,
+}
+
+impl ProcessTable {
+    fn insert(&mut self, pid: i32, child: Child) {
+        let prev = self.children.insert(pid, child);
+        assert!(prev.is_none(), "PID {pid} was already in use, this is a bug in Miri");
+    }
+
+    fn get_mut(&mut self, pid: i32) -> Option<&mut Child> {
+        self.children.get_mut(&pid)
+    }
+
+    fn remove(&mut self, pid: i32) {
+        self.children.remove(&pid);
+    }
+}
 
 // FIXME: add support for file_actions
 /// Represents the `posix_spawn_file_actions_t file_actions` argument passed to `posix_spawn`.
@@ -295,12 +318,76 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 return ecx.write_scalar(ecx.io_error_to_errnum(err)?, dest);
             }
         };
+        let pid = child.id().cast_signed();
+        ecx.machine.processes.insert(pid, child);
 
         // Write pid
         if !ecx.ptr_is_null(pid_place.ptr())? {
-            ecx.write_int(child.id().cast_signed(), &pid_place)?;
+            ecx.write_int(pid, &pid_place)?;
         }
 
         ecx.write_int(0, dest)
+    }
+
+    fn waitpid(
+        &mut self,
+        pid: &OpTy<'tcx>,
+        wstatus: &OpTy<'tcx>,
+        options: &OpTy<'tcx>,
+        dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
+        let ecx = self.eval_context_mut();
+
+        // Read Arguments
+        let pid = ecx.read_scalar(pid)?.to_i32()?;
+        let wstatus_place = ecx.deref_pointer(wstatus)?;
+        let options = ecx.read_scalar(options)?.to_i32()?;
+
+        // Unsupported argument values.
+        if options != ecx.eval_libc_i32("WNOHANG") {
+            // WNOHANG results in an immediate return if no child has exited.
+            // Miri runs on one thread on the host and schedules the threads of the target program.
+            // Blocking that one thread on the host would block all threads of the target program.
+            throw_unsup_format!("waitpid: only `options == WNOHANG` is supported");
+        }
+        if pid <= 0 {
+            // pid > 0 results in a wait for a child with the exact pid.
+            throw_unsup_format!("waitpid: only `pid > 0` is supported");
+        }
+
+        // Reap child.
+        let Some(child) = ecx.machine.processes.get_mut(pid) else {
+            return ecx.set_errno_and_return_neg1(LibcError("ECHILD"), dest);
+        };
+        let exit_status = match child.try_wait() {
+            // Child already exited.
+            Ok(Some(exit_status)) => exit_status,
+            // Exit Status not yet available.
+            Ok(None) => return ecx.write_int(0, dest),
+            // Some error accured.
+            Err(err) => return ecx.set_errno_and_return_neg1(err, dest),
+        };
+        ecx.machine.processes.remove(pid);
+
+        // Write `wstatus`.
+        if !ecx.ptr_is_null(wstatus_place.ptr())? {
+            // FIXME: Support Windows hosts.
+            if cfg!(windows) {
+                throw_unsup_format!(
+                    "waitpid: getting the exit status is not supported on Windows hosts"
+                );
+            }
+            // On Unix hosts, we receive `None` if process was terminated by a signal,
+            // and otherwise we receive the exit status.
+            let Some(code) = exit_status.code() else {
+                throw_unsup_format!("waitpid: unsupported child exit status: {exit_status}");
+            };
+            // `WIFEXITED` returns true if lower 7 bits are 0.
+            // `WEXITSTATUS` reads the exit status from bits 8 to 15.
+            ecx.write_int(code << 8, &wstatus_place)?;
+        }
+
+        // Success.
+        ecx.write_int(pid, dest)
     }
 }

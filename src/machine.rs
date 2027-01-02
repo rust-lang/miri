@@ -569,6 +569,9 @@ pub struct MiriMachine<'tcx> {
     /// This will be `None` when running `#![no_core]` crates.
     pub(crate) thread_cpu_affinity: Option<FxHashMap<ThreadId, shims::CpuAffinityMask>>,
 
+    /// Child Processes spawned on the host.
+    pub(crate) processes: shims::ProcessTable,
+
     /// Precomputed `TyLayout`s for primitive data types that are commonly used inside Miri.
     pub(crate) layouts: PrimitiveLayouts<'tcx>,
 
@@ -792,6 +795,7 @@ impl<'tcx> MiriMachine<'tcx> {
             layouts,
             threads,
             thread_cpu_affinity,
+            processes: Default::default(),
             blocking_io,
             static_roots: Vec::new(),
             profiler,
@@ -1040,6 +1044,7 @@ impl VisitProvenance for MiriMachine<'_> {
             data_race,
             alloc_addresses,
             fds,
+            processes: _,
             blocking_io:_,
             delayed_callbacks: _,
             tcx: _,

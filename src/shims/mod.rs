@@ -38,7 +38,7 @@ pub use self::files::{FdId, FdTable, FileDescription, FileDescriptionRef, WeakFi
 use self::foreign_items::EvalContextExt as _;
 #[cfg(all(feature = "native-lib", unix))]
 pub use self::native_lib::trace::{init_sv, register_retcode_sv};
-pub use self::unix::DirTable;
+pub use self::unix::{DirTable, ProcessTable};
 use self::unwind::EvalContextExt as _;
 use crate::helpers::target_os_is_unix;
 use crate::{MPlaceTy, MiriInterpCx, OpTy, StrictPointer, VisitProvenance};
