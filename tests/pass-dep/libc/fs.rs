@@ -77,9 +77,9 @@ fn main() {
     test_posix_fallocate::<libc::off_t>(libc::posix_fallocate);
     #[cfg(target_os = "linux")]
     test_posix_fallocate::<libc::off64_t>(libc::posix_fallocate64);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     test_fallocate::<libc::off_t>(libc::fallocate);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     test_fallocate::<libc::off64_t>(libc::fallocate64);
     #[cfg(target_os = "linux")]
     test_sync_file_range();
@@ -100,7 +100,7 @@ fn main() {
     test_isatty();
     test_getfl();
     test_cloexec();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     test_statx();
 
     test_pread::<libc::off_t>(libc::pread);
@@ -174,7 +174,7 @@ fn test_append_seek_read_write() {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 #[track_caller]
 fn assert_statx_matches_metadata(stx: &libc::statx, meta: &fs::Metadata, expected_size: u64) {
     use std::os::unix::fs::MetadataExt;
@@ -208,7 +208,7 @@ fn assert_statx_matches_metadata(stx: &libc::statx, meta: &fs::Metadata, expecte
     // Do not assert stx_blksize and stx_dev_* : there are no mask bits for them.
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn test_statx() {
     let bytes = b"hello";
     let path = utils::prepare_with_content("miri_test_libc_statx.txt", bytes);
@@ -1466,7 +1466,7 @@ fn test_posix_fallocate<T: From<i32>>(
     test();
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn test_fallocate<T: From<i32>>(
     fallocate: unsafe extern "C" fn(
         fd: libc::c_int,

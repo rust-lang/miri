@@ -16,12 +16,10 @@ mod thread;
 mod udp_socket;
 mod virtual_socket;
 
-mod android;
 mod freebsd;
 mod linux;
 mod linux_like;
 mod macos;
-mod netbsd;
 mod solarish;
 
 use rustc_middle::ty::TyCtxt;
@@ -51,9 +49,17 @@ const HOSTNAME: &[u8] = b"Miri";
 
 pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     // foreign_items.rs
+    MiriInterpCx::register_sysconf(tcx, shims);
+    MiriInterpCx::register___sysconf_xpg7(tcx, shims);
+    MiriInterpCx::register_strerror_r(tcx, shims);
+    MiriInterpCx::register___xpg_strerror_r(tcx, shims);
     MiriInterpCx::register_signal(tcx, shims);
     MiriInterpCx::register_getentropy(tcx, shims);
     MiriInterpCx::register_getrandom(tcx, shims);
+    MiriInterpCx::register___errno(tcx, shims);
+    MiriInterpCx::register____errno(tcx, shims);
+    MiriInterpCx::register___errno_location(tcx, shims);
+    MiriInterpCx::register___error(tcx, shims);
     // socket.rs
     MiriInterpCx::register_socket(tcx, shims);
     MiriInterpCx::register___xnet_socket(tcx, shims);
@@ -96,11 +102,9 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     MiriInterpCx::register_open64(tcx, shims);
     MiriInterpCx::register_openat(tcx, shims);
     MiriInterpCx::register_openat64(tcx, shims);
-    MiriInterpCx::register_copy_file_range(tcx, shims);
     MiriInterpCx::register_fstat(tcx, shims);
     MiriInterpCx::register_fstat64(tcx, shims);
     MiriInterpCx::register_fstat_inode64(tcx, shims);
-    MiriInterpCx::register_statx(tcx, shims);
     MiriInterpCx::register_rename(tcx, shims);
     MiriInterpCx::register_renameat(tcx, shims);
     MiriInterpCx::register_renameat2(tcx, shims);
@@ -113,9 +117,6 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     MiriInterpCx::register_ftruncate64(tcx, shims);
     MiriInterpCx::register_posix_fallocate(tcx, shims);
     MiriInterpCx::register_posix_fallocate64(tcx, shims);
-    MiriInterpCx::register_fallocate(tcx, shims);
-    MiriInterpCx::register_fallocate64(tcx, shims);
-    MiriInterpCx::register_sync_file_range(tcx, shims);
     MiriInterpCx::register_readdir(tcx, shims);
     MiriInterpCx::register_readdir64(tcx, shims);
     MiriInterpCx::register_readdir_inode64(tcx, shims);
@@ -135,18 +136,22 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     MiriInterpCx::register_epoll_create1(tcx, shims);
     MiriInterpCx::register_epoll_ctl(tcx, shims);
     MiriInterpCx::register_epoll_wait(tcx, shims);
+    // env.rs
+    MiriInterpCx::register_unsetenv(tcx, shims);
+    MiriInterpCx::register___unsetenv13(tcx, shims);
+    // mem.rs
+    MiriInterpCx::register_mmap(tcx, shims);
+    MiriInterpCx::register_mmap64(tcx, shims);
 
     if matches!(tcx.sess.target.os, Os::Linux | Os::Android) {
         linux_like::register_shims(tcx, shims);
     }
 
     match tcx.sess.target.os {
-        Os::Android => android::register_shims(tcx, shims),
         Os::FreeBsd => freebsd::register_shims(tcx, shims),
         Os::Linux => linux::register_shims(tcx, shims),
         Os::MacOs => macos::register_shims(tcx, shims),
         Os::Solaris | Os::Illumos => solarish::register_shims(tcx, shims),
-        Os::NetBsd => netbsd::register_shims(tcx, shims),
         _ => {}
     }
 }
