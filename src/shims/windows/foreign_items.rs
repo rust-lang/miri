@@ -543,8 +543,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 ecx.write_int(0, dest)?; // STATUS_SUCCESS
             }
             "GetConsoleScreenBufferInfo" => {
-                // `term` needs this, so we fake it. No direct test because we're not
-                // actually doing anything.
+                // `term` needs this, so we fake it.
                 let [console, buffer_info] = &ecx.check_shim_sig(
                     shim_sig!(extern "system" fn(winapi::HANDLE, *_) -> winapi::BOOL),
                     (link_name, abi, args),
