@@ -27,6 +27,7 @@ futures = { version = "0.3.0", default-features = false, features = ["alloc", "a
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
+    "Win32_System_Console",
     "Win32_System_Environment",
     "Win32_System_LibraryLoader",
     "Win32_System_SystemInformation",
