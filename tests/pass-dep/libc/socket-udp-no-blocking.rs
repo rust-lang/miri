@@ -3,8 +3,8 @@
 //@run-native
 
 //@revisions: bsd_host other_host
-//@[bsd_host] only-host: macos freebsd
-//@[other_host] ignore-host: macos freebsd
+//@[bsd_host] only-host: darwin freebsd
+//@[other_host] ignore-host: darwin freebsd
 
 #[path = "../../utils/libc.rs"]
 #[macro_use]
