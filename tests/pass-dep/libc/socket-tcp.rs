@@ -732,6 +732,19 @@ fn test_sendmsg_vectored() {
         errno_check_err!(libc::sendmsg(client_sockfd, &message, /* flags */ 0), libc::EFAULT);
     }
 
+    // An `msg_iovlen` value greater than `IOV_MAX` is invalid.
+    let mut buf = [1u8; 1];
+    let iov = [libc::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: buf.len() };
+        IOV_MAX as usize + 1];
+    let message = libc::msghdr {
+        msg_iov: iov.as_ptr().cast_mut(),
+        msg_iovlen: iov.len().try_into().unwrap(),
+        ..unsafe { std::mem::zeroed() }
+    };
+    unsafe {
+        errno_check_err!(libc::sendmsg(client_sockfd, &message, /* flags */ 0), libc::EMSGSIZE);
+    }
+
     let iov = [
         libc::iovec { iov_base: ptr::null_mut::<libc::c_void>(), iov_len: 0 as libc::size_t },
         libc::iovec {

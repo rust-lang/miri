@@ -553,7 +553,11 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let Ok(iov_len) = u64::try_from(iov_len) else {
             return ecx.set_errno_and_return_neg1(LibcError("EMSGSIZE"), dest);
         };
-        let buffers = match ecx.read_iovec_array(iov_ptr, iov_len)? {
+        let buffers = match ecx.read_iovec_array(
+            iov_ptr,
+            iov_len,
+            /* iov_max_err */ LibcError("EMSGSIZE"),
+        )? {
             Ok(buffers_and_total_bytes) => buffers_and_total_bytes,
             Err(e) => return ecx.set_errno_and_return_neg1(e, dest),
         };

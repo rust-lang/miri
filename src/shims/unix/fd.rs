@@ -19,8 +19,10 @@ use crate::shims::unix::*;
 use crate::shims::{FdTable, FileDescriptionRef};
 use crate::*;
 
-/// The maximum number of `iovec` entries that can be specified in a single `readv`/`writev` call.
+/// The maximum number of `iovec` entries that can be specified
+/// in a single `readv`/`writev` and `sendmsg` call.
 /// On UNIX systems supported by Miri (with the exception of Solaris) this value is set to 1024.
+/// See <https://man7.org/linux/man-pages/man2/readv.2.html> in NOTES section.
 /// The Solaris documentation does not specify a value.
 const IOV_MAX: u64 = 1024;
 
@@ -574,9 +576,8 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let offset =
             if let Some(offset) = offset { Some(ecx.read_int::<i64>(offset)?) } else { None };
 
-        let iovcnt = match u64::try_from(iovcnt) {
-            Ok(iovcnt) if iovcnt <= IOV_MAX => iovcnt,
-            _ => return ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest),
+        let Ok(iovcnt) = u64::try_from(iovcnt) else {
+            return ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest);
         };
 
         // Check that the FD exists.
@@ -584,10 +585,11 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             return ecx.set_errno_and_return_neg1(LibcError("EBADF"), dest);
         };
 
-        let (buffers, total_bytes) = match ecx.read_iovec_array(iov, iovcnt)? {
-            Ok(buffers_and_total_bytes) => buffers_and_total_bytes,
-            Err(e) => return ecx.set_errno_and_return_neg1(e, dest),
-        };
+        let (buffers, total_bytes) =
+            match ecx.read_iovec_array(iov, iovcnt, /* iov_max_err */ LibcError("EINVAL"))? {
+                Ok(buffers_and_total_bytes) => buffers_and_total_bytes,
+                Err(e) => return ecx.set_errno_and_return_neg1(e, dest),
+            };
         // `read_iovec_array` also ensures that the total length fits in a target isize.
 
         // Allocate a temporary buffer which has the combined size of all buffers provided in `iov`.
@@ -685,15 +687,15 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         let offset =
             if let Some(offset) = offset { Some(ecx.read_int::<i64>(offset)?) } else { None };
 
-        let iovcnt = match u64::try_from(iovcnt) {
-            Ok(iovcnt) if iovcnt <= IOV_MAX => iovcnt,
-            _ => return ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest),
+        let Ok(iovcnt) = u64::try_from(iovcnt) else {
+            return ecx.set_errno_and_return_neg1(LibcError("EINVAL"), dest);
         };
 
-        let buffers = match ecx.read_iovec_array(iov, iovcnt)? {
-            Ok(buffers_and_total_bytes) => buffers_and_total_bytes,
-            Err(e) => return ecx.set_errno_and_return_neg1(e, dest),
-        };
+        let buffers =
+            match ecx.read_iovec_array(iov, iovcnt, /* iov_max_err */ LibcError("EINVAL"))? {
+                Ok(buffers_and_total_bytes) => buffers_and_total_bytes,
+                Err(e) => return ecx.set_errno_and_return_neg1(e, dest),
+            };
         // `read_iovec_array` also ensures that the total length fits in a target isize.
 
         // Check that the FD exists.
@@ -732,13 +734,21 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
     /// `iov_len` values, after checking that every buffer is valid memory.
     /// Returns [`Err`] with EINVAL should that sum not fit in the target's `ssize_t`, and
     /// [`Err`] with EFAULT should `iovcnt` be non-zero but `iov` be a nullptr.
+    /// Returns [`Err`] with `iov_max_err` should `iovcnt` be greater than `IOV_MAX`.
+    /// The caller provides the error because when `IOV_MAX` is exceeded,
+    /// `readv`/`writev` return EINVAL, while `sendmsg` returns EMSGSIZE.
     fn read_iovec_array(
         &mut self,
         iov: Pointer,
         iovcnt: u64,
+        iov_max_err: IoError,
     ) -> InterpResult<'tcx, Result<(Vec<(Pointer, u64)>, u64), IoError>> {
         let ecx = self.eval_context_mut();
         let ssize_max = u64::try_from(ecx.target_isize_max()).unwrap();
+
+        if iovcnt > IOV_MAX {
+            return interp_ok(Err(iov_max_err));
+        }
 
         if ecx.ptr_is_null(iov)? {
             if iovcnt == 0 {

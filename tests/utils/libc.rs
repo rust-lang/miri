@@ -9,6 +9,13 @@ pub enum Retry {
 }
 pub use Retry::*;
 
+pub const IOV_MAX: libc::c_int = cfg_select! {
+    any(target_os = "linux", target_os = "android") => libc::UIO_MAXIOV,
+    any(target_os = "freebsd", target_vendor = "apple") => libc::IOV_MAX,
+    // On illumos and Solaris this seems to be 1024.
+    _ => 1024,
+};
+
 /// Return the last OS error.
 pub fn errno() -> i32 {
     // libc has no portable way to do this so we use std.
