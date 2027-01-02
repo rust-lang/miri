@@ -142,6 +142,9 @@ pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
     // mem.rs
     MiriInterpCx::register_mmap(tcx, shims);
     MiriInterpCx::register_mmap64(tcx, shims);
+    // sync.rs
+    MiriInterpCx::register_pthread_cond_timedwait(tcx, shims);
+    MiriInterpCx::register_pthread_cond_timedwait_relative_np(tcx, shims);
 
     if matches!(tcx.sess.target.os, Os::Linux | Os::Android) {
         linux_like::register_shims(tcx, shims);

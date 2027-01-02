@@ -941,15 +941,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 )?;
                 ecx.pthread_cond_wait(cond, mutex, dest)?;
             }
-            "pthread_cond_timedwait" => {
-                let [cond, mutex, abstime] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*libc::pthread_cond_t, *libc::pthread_mutex_t, *libc::timespec) -> i32),
-                    (link_name, abi, args),
-                )?;
-                ecx.pthread_cond_timedwait(
-                    cond, mutex, abstime, dest, /* macos_relative_np */ false,
-                )?;
-            }
             "pthread_cond_destroy" => {
                 let [cond] = &ecx.check_shim_sig(
                     shim_sig!(extern "C" fn(*libc::pthread_cond_t) -> i32),

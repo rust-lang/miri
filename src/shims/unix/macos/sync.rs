@@ -342,7 +342,15 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(())
     }
 
-    fn os_unfair_lock_lock(&mut self, lock_op: &OpTy<'tcx>) -> InterpResult<'tcx> {
+    declare_shim! {
+        name: os_unfair_lock_lock,
+        sig: extern "C" fn(*libc::os_unfair_lock_s) -> (),
+    }
+    fn os_unfair_lock_lock(
+        &mut self,
+        [lock_op]: [&OpTy<'tcx>; 1],
+        _dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let MacOsUnfairLock::Active { mutex_ref } = ecx.os_unfair_lock_get_data(lock_op)? else {
@@ -371,9 +379,13 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(())
     }
 
+    declare_shim! {
+        name: os_unfair_lock_trylock,
+        sig: extern "C" fn(*libc::os_unfair_lock_s) -> bool,
+    }
     fn os_unfair_lock_trylock(
         &mut self,
-        lock_op: &OpTy<'tcx>,
+        [lock_op]: [&OpTy<'tcx>; 1],
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
@@ -397,7 +409,15 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(())
     }
 
-    fn os_unfair_lock_unlock(&mut self, lock_op: &OpTy<'tcx>) -> InterpResult<'tcx> {
+    declare_shim! {
+        name: os_unfair_lock_unlock,
+        sig: extern "C" fn(*libc::os_unfair_lock_s) -> (),
+    }
+    fn os_unfair_lock_unlock(
+        &mut self,
+        [lock_op]: [&OpTy<'tcx>; 1],
+        _dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let MacOsUnfairLock::Active { mutex_ref } = ecx.os_unfair_lock_get_data(lock_op)? else {
@@ -427,7 +447,15 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(())
     }
 
-    fn os_unfair_lock_assert_owner(&mut self, lock_op: &OpTy<'tcx>) -> InterpResult<'tcx> {
+    declare_shim! {
+        name: os_unfair_lock_assert_owner,
+        sig: extern "C" fn(*libc::os_unfair_lock_s) -> (),
+    }
+    fn os_unfair_lock_assert_owner(
+        &mut self,
+        [lock_op]: [&OpTy<'tcx>; 1],
+        _dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let MacOsUnfairLock::Active { mutex_ref } = ecx.os_unfair_lock_get_data(lock_op)? else {
@@ -449,7 +477,15 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(())
     }
 
-    fn os_unfair_lock_assert_not_owner(&mut self, lock_op: &OpTy<'tcx>) -> InterpResult<'tcx> {
+    declare_shim! {
+        name: os_unfair_lock_assert_not_owner,
+        sig: extern "C" fn(*libc::os_unfair_lock_s) -> (),
+    }
+    fn os_unfair_lock_assert_not_owner(
+        &mut self,
+        [lock_op]: [&OpTy<'tcx>; 1],
+        _dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let MacOsUnfairLock::Active { mutex_ref } = ecx.os_unfair_lock_get_data(lock_op)? else {
@@ -477,9 +513,13 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(())
     }
 
+    declare_shim! {
+        name: dispatch_semaphore_create,
+        sig: extern "C" fn(isize) -> *_,
+    }
     fn dispatch_semaphore_create(
         &mut self,
-        value: &OpTy<'tcx>,
+        [value]: [&OpTy<'tcx>; 1],
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
@@ -502,10 +542,13 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(())
     }
 
+    declare_shim! {
+        name: dispatch_semaphore_wait,
+        sig: extern "C" fn(*_, u64) -> isize,
+    }
     fn dispatch_semaphore_wait(
         &mut self,
-        sem_ptr: &OpTy<'tcx>,
-        timeout: &OpTy<'tcx>,
+        [sem_ptr, timeout]: [&OpTy<'tcx>; 2],
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
@@ -544,9 +587,13 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(())
     }
 
+    declare_shim! {
+        name: dispatch_semaphore_signal,
+        sig: extern "C" fn(*_) -> isize,
+    }
     fn dispatch_semaphore_signal(
         &mut self,
-        sem_ptr: &OpTy<'tcx>,
+        [sem_ptr]: [&OpTy<'tcx>; 1],
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
@@ -564,7 +611,15 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(())
     }
 
-    fn dispatch_release(&mut self, sem_ptr: &OpTy<'tcx>) -> InterpResult<'tcx> {
+    declare_shim! {
+        name: dispatch_release,
+        sig: extern "C" fn(*_) -> (),
+    }
+    fn dispatch_release(
+        &mut self,
+        [sem_ptr]: [&OpTy<'tcx>; 1],
+        _dest: &MPlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();
 
         let sem_ptr = ecx.read_pointer(sem_ptr)?;
@@ -588,10 +643,13 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         interp_ok(())
     }
 
+    declare_shim! {
+        name: dispatch_time,
+        sig: extern "C" fn(u64, i64) -> u64,
+    }
     fn dispatch_time(
         &mut self,
-        when: &OpTy<'tcx>,
-        delta: &OpTy<'tcx>,
+        [when, delta]: [&OpTy<'tcx>; 2],
         dest: &MPlaceTy<'tcx>,
     ) -> InterpResult<'tcx> {
         let ecx = self.eval_context_mut();

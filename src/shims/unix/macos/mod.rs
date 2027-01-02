@@ -8,9 +8,20 @@ pub mod foreign_items;
 pub mod sync;
 
 pub fn register_shims<'tcx>(tcx: TyCtxt<'tcx>, shims: &mut ShimTable<'tcx>) {
+    // sync.rs
     MiriInterpCx::register_os_sync_wait_on_address(tcx, shims);
     MiriInterpCx::register_os_sync_wait_on_address_with_deadline(tcx, shims);
     MiriInterpCx::register_os_sync_wait_on_address_with_timeout(tcx, shims);
     MiriInterpCx::register_os_sync_wake_by_address_any(tcx, shims);
     MiriInterpCx::register_os_sync_wake_by_address_all(tcx, shims);
+    MiriInterpCx::register_os_unfair_lock_lock(tcx, shims);
+    MiriInterpCx::register_os_unfair_lock_trylock(tcx, shims);
+    MiriInterpCx::register_os_unfair_lock_unlock(tcx, shims);
+    MiriInterpCx::register_os_unfair_lock_assert_owner(tcx, shims);
+    MiriInterpCx::register_os_unfair_lock_assert_not_owner(tcx, shims);
+    MiriInterpCx::register_dispatch_semaphore_create(tcx, shims);
+    MiriInterpCx::register_dispatch_semaphore_wait(tcx, shims);
+    MiriInterpCx::register_dispatch_semaphore_signal(tcx, shims);
+    MiriInterpCx::register_dispatch_release(tcx, shims);
+    MiriInterpCx::register_dispatch_time(tcx, shims);
 }

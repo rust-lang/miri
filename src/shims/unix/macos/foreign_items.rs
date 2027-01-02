@@ -2,7 +2,6 @@ use rustc_middle::ty::Ty;
 use rustc_span::Symbol;
 use rustc_target::callconv::FnAbi;
 
-use super::sync::EvalContextExt as _;
 use crate::shims::unix::*;
 use crate::*;
 
@@ -250,86 +249,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                 )?;
                 let res = ecx.apple_pthread_threadid_np(thread, tid_ptr)?;
                 ecx.write_scalar(res, dest)?;
-            }
-
-            // Synchronization primitives
-            "os_unfair_lock_lock" => {
-                let [lock_op] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*libc::os_unfair_lock_s) -> ()),
-                    (link_name, abi, args),
-                )?;
-                ecx.os_unfair_lock_lock(lock_op)?;
-            }
-            "os_unfair_lock_trylock" => {
-                let [lock_op] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*libc::os_unfair_lock_s) -> bool),
-                    (link_name, abi, args),
-                )?;
-                ecx.os_unfair_lock_trylock(lock_op, dest)?;
-            }
-            "os_unfair_lock_unlock" => {
-                let [lock_op] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*libc::os_unfair_lock_s) -> ()),
-                    (link_name, abi, args),
-                )?;
-                ecx.os_unfair_lock_unlock(lock_op)?;
-            }
-            "os_unfair_lock_assert_owner" => {
-                let [lock_op] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*libc::os_unfair_lock_s) -> ()),
-                    (link_name, abi, args),
-                )?;
-                ecx.os_unfair_lock_assert_owner(lock_op)?;
-            }
-            "os_unfair_lock_assert_not_owner" => {
-                let [lock_op] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*libc::os_unfair_lock_s) -> ()),
-                    (link_name, abi, args),
-                )?;
-                ecx.os_unfair_lock_assert_not_owner(lock_op)?;
-            }
-            "dispatch_semaphore_create" => {
-                let [value] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(isize) -> *_),
-                    (link_name, abi, args),
-                )?;
-                ecx.dispatch_semaphore_create(value, dest)?;
-            }
-            "dispatch_semaphore_wait" => {
-                let [sem, timeout] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*_, u64) -> isize),
-                    (link_name, abi, args),
-                )?;
-                ecx.dispatch_semaphore_wait(sem, timeout, dest)?;
-            }
-            "dispatch_semaphore_signal" => {
-                let [sem] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*_) -> isize),
-                    (link_name, abi, args),
-                )?;
-                ecx.dispatch_semaphore_signal(sem, dest)?;
-            }
-            "dispatch_release" => {
-                let [sem] = &ecx
-                    .check_shim_sig(shim_sig!(extern "C" fn(*_) -> ()), (link_name, abi, args))?;
-                ecx.dispatch_release(sem)?;
-            }
-            "dispatch_time" => {
-                let [when, delta] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(u64, i64) -> u64),
-                    (link_name, abi, args),
-                )?;
-                ecx.dispatch_time(when, delta, dest)?;
-            }
-
-            "pthread_cond_timedwait_relative_np" => {
-                let [cond, mutex, reltime] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*libc::pthread_cond_t, *libc::pthread_mutex_t, *libc::timespec) -> i32),
-                    (link_name, abi, args),
-                )?;
-                ecx.pthread_cond_timedwait(
-                    cond, mutex, reltime, dest, /* macos_relative_np */ true,
-                )?;
             }
 
             // Incomplete shims that we "stub out" just to get std to work.
