@@ -242,7 +242,9 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
                     }
                     |ecx, unblock: UnblockKind| {
                         match unblock {
-                            UnblockKind::Ready => {
+                            // A spurious wakeup is indistinguishable from a real `WakeByAddress*`
+                            // from the caller's perspective: both just return `TRUE`.
+                            UnblockKind::Ready | UnblockKind::Spurious => {
                                 ecx.write_int(1, &dest)
                             }
                             UnblockKind::TimedOut => {

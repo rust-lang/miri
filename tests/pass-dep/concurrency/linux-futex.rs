@@ -1,5 +1,7 @@
 //@only-target: linux android
-//@compile-flags: -Zmiri-disable-isolation -Zmiri-fixed-schedule
+// These tests check exact wake/timeout behavior, so Miri's spurious wakeups (enabled by default)
+// must be disabled.
+//@compile-flags: -Zmiri-disable-isolation -Zmiri-fixed-schedule -Zmiri-spurious-wakeup-rate=0
 //@run-native
 
 // FIXME(static_mut_refs): use raw pointers instead of references

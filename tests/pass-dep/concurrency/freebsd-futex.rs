@@ -1,5 +1,7 @@
 //@only-target: freebsd
-//@compile-flags: -Zmiri-fixed-schedule -Zmiri-disable-isolation
+// These tests check exact wake/timeout behavior, so Miri's spurious wakeups (enabled by default)
+// must be disabled.
+//@compile-flags: -Zmiri-fixed-schedule -Zmiri-disable-isolation -Zmiri-spurious-wakeup-rate=0
 //@run-native
 
 use std::mem::{self, MaybeUninit};
