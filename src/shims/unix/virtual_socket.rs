@@ -642,7 +642,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             return ecx.set_errno_and_return_neg1(LibcError("EMFILE"), dest);
         };
         let Some(sv1) = ecx.machine.fds.insert(fd1, fd_flags) else {
-            ecx.close(sv0)?; // don't leak the first FD
+            ecx.close_fd(sv0).unwrap(); // don't leak the first FD
             return ecx.set_errno_and_return_neg1(LibcError("EMFILE"), dest);
         };
 
@@ -719,7 +719,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
             return ecx.set_errno_and_return_neg1(LibcError("EMFILE"), dest);
         };
         let Some(pipefd1) = fds.insert(fd1, fd_flags) else {
-            ecx.close(pipefd0)?; // don't leak the first FD
+            ecx.close_fd(pipefd0).unwrap(); // don't leak the first FD
             return ecx.set_errno_and_return_neg1(LibcError("EMFILE"), dest);
         };
 

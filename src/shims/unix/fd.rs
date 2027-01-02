@@ -96,11 +96,33 @@ impl UnixFileDescription for shims::files::NullOutput {}
 
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
 pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
-    fn close(&mut self, fd_num: FdNum) -> InterpResult<'tcx, Scalar> {
+    declare_shim! {
+        name: close,
+        sig: extern "C" fn(i32) -> i32,
+    }
+    declare_shim! {
+        name: close_nocancel,
+        sig: extern "C" fn(i32) -> i32,
+        link_name: "close$NOCANCEL",
+        available_on: |tcx| matches!(tcx.sess.target.os, Os::MacOs),
+        call: |ecx, args, dest| ecx.close(args, dest),
+    }
+    fn close(&mut self, [fd]: [&OpTy<'tcx>; 1], dest: &MPlaceTy<'tcx>) -> InterpResult<'tcx> {
+        let ecx = self.eval_context_mut();
+
+        let fd = ecx.read_scalar(fd)?.to_i32()?;
+        match ecx.close_fd(fd) {
+            Ok(()) => ecx.write_int(0, dest),
+            Err(e) => ecx.set_errno_and_return_neg1(e, dest),
+        }
+    }
+
+    /// Helper function to close the file descriptor `fd_num`.
+    fn close_fd(&mut self, fd_num: FdNum) -> Result<(), IoError> {
         let ecx = self.eval_context_mut();
 
         let Some(fd) = ecx.machine.fds.remove(fd_num) else {
-            return ecx.set_errno_and_return_neg1_i32(LibcError("EBADF"));
+            return Err(LibcError("EBADF"));
         };
         let fd = fd.as_unix(); // sanity-check
         if ecx.tcx.sess.target.os == Os::Illumos {
@@ -122,7 +144,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         drop(fd);
         // Our close is always successful. Close does not reliably return errors anyway so it is
         // not worth the effort to try and return anything here.
-        interp_ok(Scalar::from_i32(0))
+        Ok(())
     }
 
     fn dup(&mut self, old_fd_num: FdNum) -> InterpResult<'tcx, Scalar> {
@@ -149,8 +171,7 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         if new_fd_num != old_fd_num {
             if ecx.machine.fds.get(new_fd_num).is_some() {
                 // Close the FD currently holding this spot.
-                let ret = ecx.close(new_fd_num)?;
-                assert!(ret.to_i32().unwrap() == 0);
+                ecx.close_fd(new_fd_num).unwrap();
             }
             // Insert new FD in this spot.
             let Some(actual_fd_num) =

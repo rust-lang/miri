@@ -2,7 +2,6 @@ use rustc_middle::ty::Ty;
 use rustc_span::Symbol;
 use rustc_target::callconv::FnAbi;
 
-use crate::shims::unix::*;
 use crate::*;
 
 impl<'tcx> EvalContextExt<'tcx> for crate::MiriInterpCx<'tcx> {}
@@ -19,53 +18,6 @@ pub trait EvalContextExt<'tcx>: crate::MiriInterpCxExt<'tcx> {
         // See `fn emulate_foreign_item_inner` in `shims/foreign_items.rs` for the general pattern.
 
         match link_name.as_str() {
-            // File related shims
-            "close$NOCANCEL" => {
-                let [fd] = &ecx
-                    .check_shim_sig(shim_sig!(extern "C" fn(i32) -> i32), (link_name, abi, args))?;
-                let fd = ecx.read_scalar(fd)?.to_i32()?;
-                let result = ecx.close(fd)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "stat$INODE64" => {
-                let [path, buf] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*_, *libc::stat) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.stat(path, buf)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "lstat$INODE64" => {
-                let [path, buf] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*_, *libc::stat) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.lstat(path, buf)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "fstatat$INODE64" => {
-                let [dirfd, path, buf, flags] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(i32, *_, *libc::stat, i32) -> i32),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.fstatat(dirfd, path, buf, flags)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "opendir$INODE64" => {
-                let [name] = &ecx
-                    .check_shim_sig(shim_sig!(extern "C" fn(*_) -> *_), (link_name, abi, args))?;
-                let result = ecx.opendir(name)?;
-                ecx.write_scalar(result, dest)?;
-            }
-            "realpath$DARWIN_EXTSN" => {
-                let [path, resolved_path] = &ecx.check_shim_sig(
-                    shim_sig!(extern "C" fn(*_, *_) -> *_),
-                    (link_name, abi, args),
-                )?;
-                let result = ecx.realpath(path, resolved_path)?;
-                ecx.write_scalar(result, dest)?;
-            }
-
             // Environment related shims
             "_NSGetEnviron" => {
                 let [] =
